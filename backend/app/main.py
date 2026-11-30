@@ -957,11 +957,37 @@ def update_booking_status(
     booking = db.get(Booking, booking_id)
     if not booking:
         raise HTTPException(status_code=404, detail="Nie znaleziono rezerwacji.")
-    
+
     machine = db.get(Machine, booking.machine_id)
     if not machine:
         raise HTTPException(status_code=404, detail="Nie znaleziono maszyny.")
-    _assert_machine_scope(current_user, machine)
+
+    is_client_owner = (
+        current_user.role == UserRole.CLIENT
+        and booking.client_id == current_user.id
+    )
+    is_staff = current_user.role in (UserRole.DISPATCHER, UserRole.ADMIN)
+
+    if is_client_owner:
+        if payload.status != BookingStatus.CANCELLED:
+            raise HTTPException(
+                status_code=403,
+                detail="Klient może tylko anulować rezerwację.",
+            )
+        if booking.status not in (BookingStatus.CONFIRMED, BookingStatus.PENDING):
+            raise HTTPException(
+                status_code=409,
+                detail="Można anulować tylko rezerwację oczekującą lub potwierdzoną.",
+            )
+        if booking.status == BookingStatus.IN_PROGRESS:
+            raise HTTPException(
+                status_code=409,
+                detail="Zlecenie w trakcie — anulowanie tylko przez wypożyczalnię.",
+            )
+    elif is_staff:
+        _assert_machine_scope(current_user, machine)
+    else:
+        raise HTTPException(status_code=403, detail="Brak uprawnień do zmiany statusu.")
 
     booking.status = payload.status
     db.commit()

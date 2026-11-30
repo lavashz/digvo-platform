@@ -41,8 +41,18 @@ export default function CatalogPage() {
   const [vendorFilter, setVendorFilter] = useState("ALL");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
   const [searchQuery, setSearchQuery] = useState("");
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
+  const [fromDate, setFromDate] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    const p = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  });
+  const [toDate, setToDate] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 2);
+    const p = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  });
   const { flash, show, clear } = useFlash();
 
   useEffect(() => {
@@ -224,7 +234,7 @@ export default function CatalogPage() {
 
 
           </div>
-            <p className="text-[11px] text-zinc-500 mb-2">{t(locale, "dateFilterHint")}</p>
+            <p className="text-[11px] text-zinc-500 mb-2">{t(locale, "dateDefaultsHint")}</p>
           <p className="text-xs text-zinc-500 mb-5">
             {filtered.length} {t(locale, "resultsOf")}
           </p>
@@ -279,8 +289,16 @@ export default function CatalogPage() {
                       <span className="absolute top-3 left-3 text-[11px] font-medium bg-black/55 backdrop-blur-sm text-white px-2.5 py-1 rounded-full">
                         {vendor.shortName}
                       </span>
-                        <span className="absolute top-3 right-3 text-[11px] font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-400/20 px-2.5 py-1 rounded-full">
-                          {fromDate && toDate ? t(locale, "freeInRange") : t(locale, "available")}
+                        <span
+                          className={`absolute top-3 right-3 text-[11px] font-medium px-2.5 py-1 rounded-full border ${
+                            fromDate && toDate
+                              ? "bg-emerald-500/20 text-emerald-300 border-emerald-400/20"
+                              : "bg-white/10 text-zinc-300 border-white/15"
+                          }`}
+                        >
+                          {fromDate && toDate
+                            ? t(locale, "freeInRange")
+                            : t(locale, "setDatesFirst")}
                         </span>
                         <div className="absolute bottom-3 left-3 right-3">
                           <p className="text-lg font-semibold text-white tracking-tight drop-shadow">

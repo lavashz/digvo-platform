@@ -46,6 +46,7 @@ function MyBookingsPage() {
   const searchParams = useSearchParams();
   const [showNextSteps, setShowNextSteps] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  const [cancelTarget, setCancelTarget] = useState<Booking | null>(null);
 
 useEffect(() => {
   if (searchParams.get("fresh") === "1") setShowNextSteps(true);
@@ -156,6 +157,23 @@ const dismissNextSteps = () => {
       return;
     }
     show("Zgłoszono przelew kaucji.", "success");
+    reloadMine();
+  };
+
+  const cancelBooking = async (bookingId: string) => {
+    if (!authUser) return;
+    const res = await fetch(`${API_URL}/bookings/${bookingId}/status`, {
+      method: "PATCH",
+      headers: authHeaders(authUser.token),
+      body: JSON.stringify({ status: "CANCELLED" }),
+    });
+    const data = await res.json().catch(() => ({}));
+    setCancelTarget(null);
+    if (!res.ok) {
+      show(formatApiError(data.detail, t(locale, "cancelFail")), "error");
+      return;
+    }
+    show(t(locale, "cancelOk"), "success");
     reloadMine();
   };
 
@@ -433,6 +451,27 @@ const dismissNextSteps = () => {
                                 </button>
                               </>
                             )}
+
+                            {b.status === "CONFIRMED" && (
+                              <button
+                                type="button"
+                                onClick={() => setCancelTarget(b)}
+                                className="inline-flex items-center text-xs font-medium border border-rose-500/40 text-rose-300 hover:bg-rose-400 hover:text-black px-3 py-1.5 rounded-full transition"
+                              >
+                                {t(locale, "cancelBooking")}
+                              </button>
+                            )}
+                            <a
+                              href={`mailto:kontakt@digvo.pl?subject=${encodeURIComponent(
+                                `Digvo rezerwacja ${b.id.slice(0, 8)}`
+                              )}&body=${encodeURIComponent(
+                                `Rezerwacja: ${b.id}\nMaszyna: ${b.machine_name || ""}\nWypożyczalnia: ${b.organization_name || ""}\n`
+                              )}`}
+                              className="inline-flex items-center text-xs font-medium border border-white/15 text-zinc-300 hover:bg-white hover:text-black px-3 py-1.5 rounded-full transition"
+                            >
+                              {t(locale, "contactVendor")}
+                            </a>
+
                             <a
                               href={`${API_URL}/bookings/${b.id}/pdf`}
                               target="_blank"
@@ -455,6 +494,46 @@ const dismissNextSteps = () => {
 
       <SiteFooter locale={locale} />
         <Toast flash={flash} onClose={clear} />
+        {cancelTarget && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-5">
+            <button
+              type="button"
+              aria-label="Zamknij"
+              className="absolute inset-0 bg-black/70 backdrop-blur-sm"
+              onClick={() => setCancelTarget(null)}
+            />
+            <div className="relative w-full max-w-sm rounded-3xl border border-white/[0.1] bg-[#121214] p-6 shadow-2xl shadow-black/60">
+              <p className="text-[11px] uppercase tracking-wide text-zinc-500">
+                {t(locale, "cancelModalEyebrow")}
+              </p>
+              <h3 className="mt-2 text-lg font-semibold text-white leading-snug">
+                {t(locale, "cancelConfirm")}
+              </h3>
+              <p className="mt-1 text-sm text-zinc-300">
+                {machineName(cancelTarget)}
+              </p>
+              <p className="mt-2 text-sm text-zinc-400">
+                {t(locale, "cancelModalBody")}
+              </p>
+              <div className="mt-5 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCancelTarget(null)}
+                  className="flex-1 border border-white/15 text-zinc-300 font-medium rounded-full py-3 text-sm hover:bg-white/[0.06] transition"
+                >
+                  {t(locale, "cancelModalKeep")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => cancelBooking(cancelTarget.id)}
+                  className="flex-[1.2] bg-rose-500 hover:bg-rose-400 text-white font-semibold rounded-full py-3 text-sm transition"
+                >
+                  {t(locale, "cancelModalConfirm")}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       <LoginModal
         open={showLogin}
         onClose={closeLogin}
