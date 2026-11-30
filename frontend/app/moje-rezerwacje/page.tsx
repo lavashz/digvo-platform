@@ -204,7 +204,12 @@ const dismissNextSteps = () => {
             </div>
             <ol className="mt-4 space-y-2 text-sm text-zinc-300 list-decimal list-inside">
               <li>{t(locale, "nextStep1")}</li>
-              <li>{t(locale, "nextStep2")}</li>
+              <li>
+                {t(locale, "nextStep2")}
+                <span className="block mt-1 text-xs text-zinc-400 list-none pl-0">
+                  {t(locale, "depositInstrShort")}
+                </span>
+              </li>
               <li>{t(locale, "nextStep3")}</li>
             </ol>
           </div>
@@ -341,18 +346,49 @@ const dismissNextSteps = () => {
                             {paymentMeta(b.payment_status, locale).label}
                           </span>
                           {(b.deposit_required ?? 0) > 0 && (
-                            <p className="text-[11px] text-zinc-500 max-w-[11rem] leading-snug">
-                              {t(locale, "depositAmount")}:{" "}
-                              <span className="tabular-nums text-zinc-300">
-                                {money(b.deposit_required || 0)}
-                              </span>
-                              <br />
-                              {b.payment_status === "DEPOSIT_CONFIRMED"
-                                ? t(locale, "depositHintConfirmed")
-                                : b.payment_status === "TRANSFER_REPORTED"
-                                  ? t(locale, "depositHintReported")
-                                  : t(locale, "depositHintAwaiting")}
-                            </p>
+                            <div className="text-[11px] text-zinc-500 max-w-[14rem] leading-snug space-y-1">
+                              <p>
+                                {t(locale, "depositAmount")}:{" "}
+                                <span className="tabular-nums text-zinc-200">
+                                  {money(b.deposit_required || 0)}
+                                </span>
+                              </p>
+                              {b.payment_status !== "DEPOSIT_CONFIRMED" && (
+                                <>
+                                  {b.deposit_payee && (
+                                    <p>
+                                      {t(locale, "depositPayTo")}:{" "}
+                                      <span className="text-zinc-300">{b.deposit_payee}</span>
+                                    </p>
+                                  )}
+                                  {b.deposit_transfer_title && (
+                                    <p>
+                                      {t(locale, "depositTitle")}:{" "}
+                                      <button
+                                        type="button"
+                                        className="tabular-nums text-brand hover:text-brand-soft"
+                                        title={t(locale, "depositCopyHint")}
+                                        onClick={() => {
+                                          navigator.clipboard?.writeText(
+                                            b.deposit_transfer_title || ""
+                                          );
+                                          show(t(locale, "depositCopyHint"), "info");
+                                        }}
+                                      >
+                                        {b.deposit_transfer_title}
+                                      </button>
+                                    </p>
+                                  )}
+                                </>
+                              )}
+                              <p>
+                                {b.payment_status === "DEPOSIT_CONFIRMED"
+                                  ? t(locale, "depositHintConfirmed")
+                                  : b.payment_status === "TRANSFER_REPORTED"
+                                    ? t(locale, "depositHintReported")
+                                    : t(locale, "depositHintAwaiting")}
+                              </p>
+                            </div>
                           )}
                         </div>
                       </td>

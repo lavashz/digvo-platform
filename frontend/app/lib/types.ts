@@ -66,6 +66,8 @@ export interface Booking {
   machine_category?: string | null;
   organization_name?: string | null;
   image_url?: string | null;
+  deposit_payee?: string | null;
+  deposit_transfer_title?: string | null;
 }
 
 export interface UnavailabilityBlock {

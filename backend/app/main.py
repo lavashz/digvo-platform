@@ -57,7 +57,7 @@ def _assert_machine_scope(user: User, machine: Machine) -> None:
             status_code=403,
             detail="Brak dostępu do zasobów tej wypożyczalni.",
         )
-        
+      
         
 def _payment_fields(booking: Booking, machine: Machine | None = None) -> dict:
     deposit_required = float(machine.deposit_amount) if machine else 0.0
@@ -66,10 +66,19 @@ def _payment_fields(booking: Booking, machine: Machine | None = None) -> dict:
         if getattr(booking, "payment_status", None)
         else PaymentStatus.AWAITING_TRANSFER.value
     )
+    payee = None
+    if machine is not None:
+        org = getattr(machine, "organization", None)
+        if org is not None and getattr(org, "name", None):
+            payee = org.name
+        elif getattr(machine, "organization_name", None):
+            payee = machine.organization_name
     return {
         "payment_status": status,
         "deposit_paid": float(booking.deposit_paid or 0),
         "deposit_required": deposit_required,
+        "deposit_payee": payee,
+        "deposit_transfer_title": f"DIGVO-{str(booking.id)[:8].upper()}",
     }
         
 
