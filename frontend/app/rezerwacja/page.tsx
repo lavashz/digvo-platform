@@ -307,7 +307,18 @@ function BookingPage() {
         <Link href="/katalog" className="text-sm text-zinc-400 hover:text-white transition">
           ← {t(locale, "backToCatalog")}
         </Link>
-
+        {machine && !authUser && (
+          <div className="mt-5 rounded-3xl border border-brand/30 bg-brand/[0.07] px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-sm text-zinc-200">{t(locale, "loginToBookBanner")}</p>
+            <button
+              type="button"
+              onClick={() => setShowLogin(true)}
+              className="shrink-0 inline-flex bg-brand hover:bg-brand-soft text-black font-semibold px-5 py-2.5 rounded-full text-sm transition"
+            >
+              {t(locale, "loginToBookCta")}
+            </button>
+          </div>
+        )}
         {loadError || !machine || !vendor ? (
           <div className="mt-10 text-center">
             <p className="text-zinc-400">{loadError || t(locale, "pickMachine")}</p>
@@ -490,7 +501,10 @@ function BookingPage() {
 
                         <button
                           type="button"
-                          onClick={() => goStep(2)}
+                          onClick={() => {
+                            goStep(2);
+                            if (!authUser) setShowLogin(true);
+                          }}
                           disabled={!startDate || !endDate || endDate < startDate || invalidSameDayHours}
                           className="w-full bg-brand text-black font-semibold py-3.5 rounded-full disabled:opacity-50"
                         >
