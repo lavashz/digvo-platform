@@ -170,6 +170,11 @@ const dict = {
     cancelModalBody: "Zlecenie trafi do statusu anulowane. Kaucję rozliczacie z wypożyczalnią poza systemem.",
     cancelModalKeep: "Zostaw",
     cancelModalConfirm: "Tak, anuluj",
+    sortBy: "Sortuj",
+    sortDefault: "Domyślnie",
+    sortPriceAsc: "Cena: rosnąco",
+    sortPriceDesc: "Cena: malejąco",
+    sortNameAsc: "Nazwa A–Z",
   },
   en: {
     marketplace: "Marketplace",
@@ -339,6 +344,11 @@ const dict = {
     cancelModalBody: "The booking will be marked cancelled. Deposit settlement stays with the rental company.",
     cancelModalKeep: "Keep",
     cancelModalConfirm: "Yes, cancel",
+    sortBy: "Sort",
+    sortDefault: "Default",
+    sortPriceAsc: "Price: low to high",
+    sortPriceDesc: "Price: high to low",
+    sortNameAsc: "Name A–Z",
   },
 } as const;
 

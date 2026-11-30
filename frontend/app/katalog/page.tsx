@@ -40,6 +40,7 @@ export default function CatalogPage() {
   const [reloadTick, setReloadTick] = useState(0);
   const [vendorFilter, setVendorFilter] = useState("ALL");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
+  const [sortBy, setSortBy] = useState<"DEFAULT" | "PRICE_ASC" | "PRICE_DESC" | "NAME">("DEFAULT");
   const [searchQuery, setSearchQuery] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -107,7 +108,7 @@ export default function CatalogPage() {
   }, [machines]);
 
   const filtered = useMemo(() => {
-    return machines.filter((m) => {
+    let list = machines.filter((m) => {
       if ((m.name || "").toLowerCase().startsWith("test machine")) return false;
       const vendor = resolveMachineVendor(m);
       const matchesVendor = vendorFilter === "ALL" || vendor.id === vendorFilter;
@@ -127,7 +128,16 @@ export default function CatalogPage() {
         vendor.name.toLowerCase().includes(q);
       return matchesVendor && matchesCategory && matchesSearch;
     });
-  }, [machines, vendorFilter, categoryFilter, searchQuery]);
+
+    if (sortBy === "PRICE_ASC") {
+      list = [...list].sort((a, b) => a.daily_rate_net - b.daily_rate_net);
+    } else if (sortBy === "PRICE_DESC") {
+      list = [...list].sort((a, b) => b.daily_rate_net - a.daily_rate_net);
+    } else if (sortBy === "NAME") {
+      list = [...list].sort((a, b) => a.name.localeCompare(b.name, "pl"));
+    }
+    return list;
+  }, [machines, vendorFilter, categoryFilter, searchQuery, sortBy]);
 
   const money = (amount: number) => formatMoney(amount, currency, eurRate);
 
@@ -190,16 +200,32 @@ export default function CatalogPage() {
             </label>
             <label className="block">
               <span className="block text-[11px] text-zinc-500 mb-1.5 px-1">Kategoria</span>
-              <SoftSelect
-                ariaLabel="Kategoria"
-                value={categoryFilter}
-                onChange={setCategoryFilter}
-                options={Array.from(new Set([...categories, categoryFilter])).map((c) => ({
-                  value: c,
-                  label: c === "ALL" ? t(locale, "allCategories") : c,
-                }))}
-              />
-            </label>
+                <SoftSelect
+                  ariaLabel="Kategoria"
+                  value={categoryFilter}
+                  onChange={setCategoryFilter}
+                  options={Array.from(new Set([...categories, categoryFilter])).map((c) => ({
+                    value: c,
+                    label: c === "ALL" ? t(locale, "allCategories") : c,
+                  }))}
+                />
+              </label>
+              <label className="block">
+                <span className="block text-[11px] text-zinc-500 mb-1.5 px-1">{t(locale, "sortBy")}</span>
+                <SoftSelect
+                  ariaLabel={t(locale, "sortBy")}
+                  value={sortBy}
+                  onChange={(v) =>
+                    setSortBy(v as "DEFAULT" | "PRICE_ASC" | "PRICE_DESC" | "NAME")
+                  }
+                  options={[
+                    { value: "DEFAULT", label: t(locale, "sortDefault") },
+                    { value: "PRICE_ASC", label: t(locale, "sortPriceAsc") },
+                    { value: "PRICE_DESC", label: t(locale, "sortPriceDesc") },
+                    { value: "NAME", label: t(locale, "sortNameAsc") },
+                  ]}
+                />
+              </label>
 
             <label className="block">
               <span className="block text-[11px] text-zinc-500 mb-1.5 px-1">{t(locale, "dateFrom")}</span>
