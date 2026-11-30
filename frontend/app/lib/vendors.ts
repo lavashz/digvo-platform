@@ -6,7 +6,7 @@ export const VENDORS: Record<string, VendorInfo> = {
     name: "Kujawy Maszyny Sp. z o.o.",
     shortName: "Kujawy Maszyny",
     district: "Bydgoszcz • Fordon",
-    rating: "4.9 ★",
+    rating: "Zweryfikowany dostawca",
     badgeColor: "text-amber-400 bg-amber-500/10 border-amber-500/20",
   },
   TERRARENT: {
@@ -14,7 +14,7 @@ export const VENDORS: Record<string, VendorInfo> = {
     name: "TerraRent Bydgoszcz Sp. z o.o.",
     shortName: "TerraRent Bydgoszcz",
     district: "Bydgoszcz • ul. Przemysłowa",
-    rating: "4.8 ★",
+    rating: "Zweryfikowany dostawca",
     badgeColor: "text-rose-400 bg-rose-500/10 border-rose-500/20",
   },
   BUDLIFT: {
@@ -22,7 +22,7 @@ export const VENDORS: Record<string, VendorInfo> = {
     name: "Budlift Białe Błota Sp. z o.o.",
     shortName: "Budlift Białe Błota",
     district: "Białe Błota k. Bydgoszczy",
-    rating: "4.9 ★",
+    rating: "Zweryfikowany dostawca",
     badgeColor: "text-sky-400 bg-sky-500/10 border-sky-500/20",
   },
 };

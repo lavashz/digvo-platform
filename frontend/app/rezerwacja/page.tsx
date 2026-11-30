@@ -340,14 +340,28 @@ function BookingPage() {
                     {machine.name}
                     </h1>
                     <p className="mt-2 text-sm text-zinc-400">
-                    {vendor.name} · {vendor.rating}
+                      {vendor.name}
                     </p>
                     <p className="mt-1 text-xs text-zinc-500">
-                    {vendor.district} · {machine.category}
+                      {vendor.district} · {machine.category}
+                    </p>
+                    <p className="mt-1 text-xs text-emerald-400/90">
+                      {vendor.rating}
                     </p>
                     <p className="mt-5 text-2xl font-semibold text-white tabular-nums">
-                    {money(machine.daily_rate_net)}
-                    <span className="text-sm font-normal text-zinc-500">{t(locale, "perDay")}</span>
+                      {money(machine.daily_rate_net)}
+                      <span className="text-sm font-normal text-zinc-500">{t(locale, "perDay")}</span>
+                    </p>
+                    <p className="mt-2 text-xs text-zinc-400 tabular-nums">
+                      {t(locale, "cardDeposit")}: {money(machine.deposit_amount)}
+                      {" · "}
+                      {t(locale, "cardBuffer").replace(
+                        "{n}",
+                        String(machine.service_buffer_hours ?? 0)
+                      )}
+                    </p>
+                    <p className="mt-1 text-[11px] text-zinc-500">
+                      {t(locale, "cardFactsHint")}
                     </p>
                 </div>
                 </div>

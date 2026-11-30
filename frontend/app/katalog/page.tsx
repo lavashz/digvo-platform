@@ -296,6 +296,14 @@ export default function CatalogPage() {
                       <p className="mt-1.5 text-xs text-zinc-500">
                         {vendor.district} · {m.category}
                       </p>
+                      <p className="mt-2 text-[11px] text-zinc-400 tabular-nums">
+                        {t(locale, "cardDeposit")}: {money(m.deposit_amount)}
+                        {" · "}
+                        {t(locale, "cardBuffer").replace(
+                          "{n}",
+                          String(m.service_buffer_hours ?? 0)
+                        )}
+                      </p>
                       <p className="mt-3 text-xs font-semibold text-brand group-hover:text-brand-soft transition">
                         {t(locale, "reserve")} →
                       </p>
