@@ -175,6 +175,9 @@ const dict = {
     sortPriceAsc: "Cena: rosnąco",
     sortPriceDesc: "Cena: malejąco",
     sortNameAsc: "Nazwa A–Z",
+    panelClient: "Klient",
+    panelCall: "Zadzwoń",
+    panelMail: "Mail",
   },
   en: {
     marketplace: "Marketplace",
@@ -349,6 +352,9 @@ const dict = {
     sortPriceAsc: "Price: low to high",
     sortPriceDesc: "Price: high to low",
     sortNameAsc: "Name A–Z",
+    panelClient: "Client",
+    panelCall: "Call",
+    panelMail: "Email",
   },
 } as const;
 

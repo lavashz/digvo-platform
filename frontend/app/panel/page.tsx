@@ -1067,6 +1067,38 @@ const fleetMachines = useMemo(
                       ? ` · ${selectedBooking.delivery_address}`
                       : ""}
                   </p>
+                  {(selectedBooking.client_name ||
+                    selectedBooking.client_phone ||
+                    selectedBooking.client_email) && (
+                    <div className="mt-2 text-xs text-zinc-400 space-y-1">
+                      <p>
+                        <span className="text-zinc-500">{t(locale, "panelClient")}: </span>
+                        <span className="text-zinc-200">
+                          {selectedBooking.client_name || "—"}
+                        </span>
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {selectedBooking.client_phone && (
+                          <a
+                            href={`tel:${selectedBooking.client_phone}`}
+                            className="inline-flex text-[11px] font-medium border border-white/15 text-zinc-300 hover:bg-white hover:text-black px-2.5 py-1 rounded-full transition"
+                          >
+                            {t(locale, "panelCall")} · {selectedBooking.client_phone}
+                          </a>
+                        )}
+                        {selectedBooking.client_email && (
+                          <a
+                            href={`mailto:${selectedBooking.client_email}?subject=${encodeURIComponent(
+                              `Digvo ${selectedBooking.id.slice(0, 8)}`
+                            )}`}
+                            className="inline-flex text-[11px] font-medium border border-white/15 text-zinc-300 hover:bg-white hover:text-black px-2.5 py-1 rounded-full transition"
+                          >
+                            {t(locale, "panelMail")}
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  )}
                  <p className="mt-1 text-sm tabular-nums text-zinc-300">
                    {selectedBooking.total_price_net} zł ·{" "}
                    {statusMeta(selectedBooking.status, locale).label}

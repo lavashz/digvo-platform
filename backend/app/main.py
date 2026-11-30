@@ -906,7 +906,10 @@ def list_bookings(
         q = q.where(Machine.organization_id == current_user.organization_id)
 
     bookings = db.execute(q).scalars().unique().all()
-    users_map = {u.id: u.full_name for u in db.execute(select(User)).scalars().all()}
+    users = db.execute(select(User)).scalars().all()
+    users_map = {u.id: u.full_name for u in users}
+    users_email = {u.id: u.email for u in users}
+    users_phone = {u.id: u.phone for u in users}
 
     result = []
     for b in bookings:
@@ -917,6 +920,9 @@ def list_bookings(
         result.append({
             "id": str(b.id),
             "client_id": str(b.client_id),
+            "client_name": users_map.get(b.client_id),
+            "client_email": users_email.get(b.client_id),
+            "client_phone": users_phone.get(b.client_id),
             "machine_id": str(b.machine_id),
             "machine_name": machine.name if machine else None,
             "machine_category": machine.category if machine else None,
@@ -1462,7 +1468,10 @@ def list_my_bookings(
         .order_by(Booking.start_time.desc())
     ).scalars().all()
 
-    users_map = {u.id: u.full_name for u in db.execute(select(User)).scalars().all()}
+    users = db.execute(select(User)).scalars().all()
+    users_map = {u.id: u.full_name for u in users}
+    users_email = {u.id: u.email for u in users}
+    users_phone = {u.id: u.phone for u in users}
 
     result = []
     for b in bookings:
@@ -1478,6 +1487,9 @@ def list_my_bookings(
             "machine_id": str(b.machine_id),
             "machine_name": machine.name if machine else None,
             "machine_category": machine.category if machine else None,
+            "client_name": users_map.get(b.client_id),
+            "client_email": users_email.get(b.client_id),
+            "client_phone": users_phone.get(b.client_id),
             "organization_name": (
                 machine.organization.name
                 if machine and getattr(machine, "organization", None)

@@ -68,6 +68,9 @@ export interface Booking {
   image_url?: string | null;
   deposit_payee?: string | null;
   deposit_transfer_title?: string | null;
+  client_name?: string | null;
+  client_email?: string | null;
+  client_phone?: string | null;
 }
 
 export interface UnavailabilityBlock {
