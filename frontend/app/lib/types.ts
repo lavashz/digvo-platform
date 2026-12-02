@@ -10,6 +10,7 @@ export interface Machine {
   deposit_amount: number;
   transport_rate_per_km: number;
   service_buffer_hours: number;
+  udt_valid_until?: string | null;
   image_url?: string | null;
   is_published?: boolean;
 }

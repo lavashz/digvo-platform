@@ -501,6 +501,7 @@ def list_machines(
             "deposit_amount": float(m.deposit_amount),
             "transport_rate_per_km": float(m.transport_rate_per_km),
             "service_buffer_hours": m.service_buffer_hours,
+            "udt_valid_until": m.udt_valid_until.isoformat() if m.udt_valid_until else None,
             "image_url": m.image_url,
             "is_published": bool(m.is_published),
         })
@@ -532,6 +533,7 @@ def list_fleet_machines(
             "deposit_amount": float(m.deposit_amount),
             "transport_rate_per_km": float(m.transport_rate_per_km),
             "service_buffer_hours": m.service_buffer_hours,
+            "udt_valid_until": m.udt_valid_until.isoformat() if m.udt_valid_until else None,
             "image_url": m.image_url,
             "is_published": bool(m.is_published),
         }
@@ -1546,6 +1548,7 @@ def create_machine(
         transport_rate_per_km=payload.transport_rate_per_km,
         service_buffer_hours=payload.service_buffer_hours,
         image_url=payload.image_url,
+        udt_valid_until=payload.udt_valid_until,
         is_published=payload.is_published if hasattr(payload, "is_published") else True,
     )
     db.add(machine)

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, date
 from zoneinfo import ZoneInfo
 from decimal import Decimal
 from uuid import UUID
@@ -125,6 +125,7 @@ class MachineCreate(BaseModel):
     service_buffer_hours: int = 2
     image_url: str | None = Field(default=None, max_length=900_000)
     is_published: bool = True
+    udt_valid_until: date | None = None
     
     
 class MachineUpdate(BaseModel):
@@ -136,6 +137,7 @@ class MachineUpdate(BaseModel):
     service_buffer_hours: int | None = None
     image_url: str | None = Field(default=None, max_length=900_000)
     is_published: bool | None = None
+    udt_valid_until: date | None = None
     
 
 class RegisterRequest(BaseModel):

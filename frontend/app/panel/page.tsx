@@ -62,6 +62,7 @@ export default function PanelPage() {
   const [newMachineDeposit, setNewMachineDeposit] = useState("1000");
   const [newMachineBuffer, setNewMachineBuffer] = useState("2");
   const [newMachineTransport, setNewMachineTransport] = useState("14");
+  const [newMachineUdt, setNewMachineUdt] = useState("");
   const [newMachinePhoto, setNewMachinePhoto] = useState<string | null>(null);
   const [newMachinePhotoName, setNewMachinePhotoName] = useState("");
   const [editingMachineId, setEditingMachineId] = useState<string | null>(null);
@@ -296,6 +297,7 @@ export default function PanelPage() {
   setNewMachineDeposit("1000");
   setNewMachineBuffer("2");
   setNewMachineTransport("14");
+  setNewMachineUdt("");
   setNewMachinePhoto(null);
   setNewMachinePhotoName("");
 };
@@ -308,6 +310,7 @@ const startEditMachine = (m: Machine) => {
   setNewMachineDeposit(String(m.deposit_amount));
   setNewMachineBuffer(String(m.service_buffer_hours));
   setNewMachineTransport(String(m.transport_rate_per_km));
+  setNewMachineUdt(m.udt_valid_until ? String(m.udt_valid_until).slice(0, 10) : "");
   setNewMachinePhoto(m.image_url || null);
   setNewMachinePhotoName(m.image_url ? "obecne zdjęcie" : "");
   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -322,6 +325,7 @@ const handleSaveMachine = async (e: FormEvent) => {
     daily_rate_net: Number(newMachineRate),
     deposit_amount: Number(newMachineDeposit),
     transport_rate_per_km: Number(newMachineTransport),
+    udt_valid_until: newMachineUdt || null,
     service_buffer_hours: Number(newMachineBuffer),
     image_url: newMachinePhoto,
     ...(editingMachineId
@@ -1486,6 +1490,18 @@ const fleetMachines = useMemo(
                       value={newMachineTransport}
                       onChange={(e) => setNewMachineTransport(e.target.value)}
                       required
+                    />
+                  </label>
+
+                  <label className="block">
+                    <span className="block text-[11px] text-zinc-500 mb-1.5 px-1">
+                      UDT ważne do (opcjonalnie)
+                    </span>
+                    <input
+                      type="date"
+                      className={`${INPUT_CLS} rounded-full`}
+                      value={newMachineUdt}
+                      onChange={(e) => setNewMachineUdt(e.target.value)}
                     />
                   </label>
 

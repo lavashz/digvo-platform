@@ -348,6 +348,14 @@ export default function CatalogPage() {
                           "{n}",
                           String(m.service_buffer_hours ?? 0)
                         )}
+                        {" · "}
+                        {t(locale, "cardTransport").replace(
+                          "{n}",
+                          String(m.transport_rate_per_km ?? 0)
+                        )}
+                        {m.udt_valid_until
+                          ? ` · ${t(locale, "cardUdt").replace("{d}", m.udt_valid_until)}`
+                          : ""}
                       </p>
                       <p className="mt-3 text-xs font-semibold text-brand group-hover:text-brand-soft transition">
                         {t(locale, "reserve")} →
