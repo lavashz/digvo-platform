@@ -379,6 +379,26 @@ const dismissNextSteps = () => {
                                       <span className="text-zinc-300">{b.deposit_payee}</span>
                                     </p>
                                   )}
+
+                                  {b.deposit_iban && (
+                                    <p>
+                                      {t(locale, "depositIban")}:{" "}
+                                      <button
+                                        type="button"
+                                        className="tabular-nums text-brand hover:text-brand-soft break-all text-left"
+                                        title={t(locale, "depositCopyIban")}
+                                        onClick={() => {
+                                          navigator.clipboard?.writeText(
+                                            b.deposit_iban || ""
+                                          );
+                                          show(t(locale, "depositCopyIban"), "info");
+                                        }}
+                                      >
+                                        {b.deposit_iban}
+                                      </button>
+                                    </p>
+                                  )}
+
                                   {b.deposit_transfer_title && (
                                     <p>
                                       {t(locale, "depositTitle")}:{" "}

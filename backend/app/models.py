@@ -49,6 +49,9 @@ class Organization(Base):
     oc_valid_until: Mapped[date | None] = mapped_column(Date)
     base_lat: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
     base_lng: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
+    base_lat: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
+    base_lng: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
+    bank_account: Mapped[str | None] = mapped_column(String(34))
 
     users: Mapped[list["User"]] = relationship(back_populates="organization")
     machines: Mapped[list["Machine"]] = relationship(back_populates="organization")

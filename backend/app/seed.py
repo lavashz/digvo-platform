@@ -95,6 +95,7 @@ def run_seed():
             oc_valid_until=date(2027, 12, 31),
             base_lat=Decimal("53.123480"),
             base_lng=Decimal("18.008438"),
+            bank_account="PL61109010140000071219812874",
         )
         terrarent = get_or_create_org(
             db,
@@ -104,6 +105,7 @@ def run_seed():
             oc_valid_until=date(2028, 6, 30),
             base_lat=Decimal("53.116200"),
             base_lng=Decimal("18.067500"),
+            bank_account="PL27114020040000300201355387",
         )
         budlift = get_or_create_org(
             db,
@@ -113,6 +115,7 @@ def run_seed():
             oc_valid_until=date(2028, 3, 15),
             base_lat=Decimal("53.102400"),
             base_lng=Decimal("17.921800"),
+            bank_account="PL15109024023518781391356678",
         )
 
         client_orgs_data = [

@@ -67,10 +67,12 @@ def _payment_fields(booking: Booking, machine: Machine | None = None) -> dict:
         else PaymentStatus.AWAITING_TRANSFER.value
     )
     payee = None
+    iban = None
     if machine is not None:
         org = getattr(machine, "organization", None)
         if org is not None and getattr(org, "name", None):
             payee = org.name
+            iban = getattr(org, "bank_account", None) or None
         elif getattr(machine, "organization_name", None):
             payee = machine.organization_name
     return {
@@ -78,6 +80,7 @@ def _payment_fields(booking: Booking, machine: Machine | None = None) -> dict:
         "deposit_paid": float(booking.deposit_paid or 0),
         "deposit_required": deposit_required,
         "deposit_payee": payee,
+        "deposit_iban": iban,
         "deposit_transfer_title": f"DIGVO-{str(booking.id)[:8].upper()}",
     }
         
