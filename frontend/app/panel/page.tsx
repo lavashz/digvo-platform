@@ -1206,7 +1206,12 @@ const fleetMachines = useMemo(
 
             <div className="rounded-3xl border border-white/[0.06] bg-[#111113] p-6">
               <div className="flex flex-wrap justify-between gap-3 mb-4">
-                <h2 className="text-lg font-semibold text-white">Harmonogram</h2>
+                <div>
+                  <h2 className="text-lg font-semibold text-white">Harmonogram</h2>
+                  <p className="mt-0.5 text-[11px] text-zinc-500">
+                    Klik wiersz → PDF, przedłuż, zakończ / anuluj u góry.
+                  </p>
+                </div>
                 <div className="flex gap-1.5 flex-wrap">
                   {(
                     [
@@ -1281,7 +1286,7 @@ const fleetMachines = useMemo(
                       <th className="pb-3">Termin</th>
                       <th className="pb-3">Kwota</th>
                       <th className="pb-3 pr-4">Status</th>
-                      <th className="pb-3 pl-4 pr-3 text-right">Akcje</th>
+                      <th className="pb-3 pl-4 pr-3 text-right">Pilne</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/[0.06]">
@@ -1339,51 +1344,32 @@ const fleetMachines = useMemo(
                                   className="inline-flex flex-wrap justify-end gap-1.5"
                                   onClick={(e) => e.stopPropagation()}
                                 >
-                                <a
-                                  href={`${API_URL}/bookings/${b.id}/pdf`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center text-xs font-medium bg-white/[0.08] hover:bg-white hover:text-black border border-white/[0.12] px-2.5 py-1.5 rounded-full transition"
-                                >
-                                  PDF
-                                </a>
-
-                                {b.payment_status === "TRANSFER_REPORTED" && b.status !== "CANCELLED" && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setPayment(b.id, "DEPOSIT_CONFIRMED")}
-                                    className="inline-flex items-center text-xs font-medium border border-emerald-500/40 text-emerald-300 hover:bg-emerald-400 hover:text-black px-2.5 py-1.5 rounded-full transition"
-                                  >
-                                    {t(locale, "confirmDeposit")}
-                                  </button>
-                                )}
-                                {b.status === "CONFIRMED" && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleStatusChange(b.id, "IN_PROGRESS")}
-                                    className="inline-flex items-center text-xs font-semibold border border-brand/50 text-brand hover:bg-brand hover:text-black px-2.5 py-1.5 rounded-full transition"
-                                  >
-                                    Start
-                                  </button>
-                                )}
-                                {(b.status === "CONFIRMED" || b.status === "IN_PROGRESS") && (
-                                  <>
+                                  {b.payment_status === "TRANSFER_REPORTED" &&
+                                  b.status !== "CANCELLED" ? (
                                     <button
                                       type="button"
-                                      onClick={() => handleStatusChange(b.id, "COMPLETED")}
-                                      className="inline-flex items-center text-xs font-medium border border-sky-500/40 text-sky-300 hover:bg-sky-400 hover:text-black px-2.5 py-1.5 rounded-full transition"
+                                      onClick={() =>
+                                        setPayment(b.id, "DEPOSIT_CONFIRMED")
+                                      }
+                                      className="inline-flex items-center text-xs font-medium border border-emerald-500/40 text-emerald-300 hover:bg-emerald-400 hover:text-black px-2.5 py-1.5 rounded-full transition"
                                     >
-                                      Zakończ
+                                      {t(locale, "confirmDeposit")}
                                     </button>
+                                  ) : b.status === "CONFIRMED" ? (
                                     <button
                                       type="button"
-                                      onClick={() => handleStatusChange(b.id, "CANCELLED")}
-                                      className="inline-flex items-center text-xs font-medium border border-rose-500/40 text-rose-300 hover:bg-rose-400 hover:text-black px-2.5 py-1.5 rounded-full transition"
+                                      onClick={() =>
+                                        handleStatusChange(b.id, "IN_PROGRESS")
+                                      }
+                                      className="inline-flex items-center text-xs font-semibold border border-brand/50 text-brand hover:bg-brand hover:text-black px-2.5 py-1.5 rounded-full transition"
                                     >
-                                      Anuluj
+                                      Start
                                     </button>
-                                  </>
-                                )}
+                                  ) : (
+                                    <span className="text-[11px] text-zinc-500">
+                                      Szczegóły →
+                                    </span>
+                                  )}
                                 </div>
                               </td>
                           </tr>
