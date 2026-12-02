@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import LoginModal from "../components/LoginModal";
 import SiteHeader from "../components/SiteHeader";
@@ -45,6 +45,7 @@ export default function PanelPage() {
   const [ganttMode, setGanttMode] = useState<"week" | "day">("week");
   const [ganttAnchor, setGanttAnchor] = useState<Date | null>(null);
   const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null);
+  const selectedPanelRef = useRef<HTMLDivElement | null>(null);
   const [extendDaysPanel, setExtendDaysPanel] = useState("1");
   const [dispatcherTab, setDispatcherTab] = useState<"schedule" | "fleet">("schedule");
   const [mthInputs, setMthInputs] = useState<Record<string, string>>({});
@@ -183,6 +184,17 @@ export default function PanelPage() {
     () => bookings.find((b) => b.id === selectedBookingId) || null,
     [bookings, selectedBookingId]
   );
+
+  const selectBooking = (id: string | null) => {
+    setSelectedBookingId(id);
+    if (!id) return;
+    requestAnimationFrame(() => {
+      selectedPanelRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "nearest",
+      });
+    });
+  };
 
   const totalRevenueNet = bookings
     .filter((b) => b.status !== "CANCELLED")
@@ -1042,7 +1054,7 @@ const fleetMachines = useMemo(
               onAnchorChange={setGanttAnchor}
               onViewModeChange={setGanttMode}
               selectedBookingId={selectedBookingId}
-              onSelectBooking={setSelectedBookingId}
+              onSelectBooking={selectBooking}
               onSchedule={handleSchedule}
               onDayFilter={(iso) => {
                 setDayFilterIso(iso);
@@ -1053,8 +1065,12 @@ const fleetMachines = useMemo(
               <div className="h-48 rounded-3xl skeleton" />
             )}
 
+            <div className="rounded-3xl border border-white/[0.06] bg-[#111113] p-6">
             {selectedBooking && (
-              <div className="rounded-3xl border border-white/[0.08] bg-[#111113] p-5 flex flex-wrap items-start justify-between gap-4">
+              <div
+                ref={selectedPanelRef}
+                className="mb-4 rounded-3xl border border-white/[0.08] bg-[#111113] p-5 flex flex-wrap items-start justify-between gap-4"
+              >
                 <div>
                   <p className="text-[11px] uppercase tracking-wider text-zinc-500">Wybrane zlecenie</p>
                   <p className="mt-1 text-white font-semibold">
@@ -1203,13 +1219,11 @@ const fleetMachines = useMemo(
                 </div>
               </div>
             )}
-
-            <div className="rounded-3xl border border-white/[0.06] bg-[#111113] p-6">
               <div className="flex flex-wrap justify-between gap-3 mb-4">
                 <div>
                   <h2 className="text-lg font-semibold text-white">Harmonogram</h2>
                   <p className="mt-0.5 text-[11px] text-zinc-500">
-                    Klik wiersz → PDF, przedłuż, zakończ / anuluj u góry.
+                    Szczegóły / klik wiersza → akcje w pasku nad listą.
                   </p>
                 </div>
                 <div className="flex gap-1.5 flex-wrap">
@@ -1310,7 +1324,7 @@ const fleetMachines = useMemo(
                                   ? "bg-amber-500/[0.06]"
                                   : ""
                             } cursor-pointer hover:bg-white/[0.03]`}
-                            onClick={() => setSelectedBookingId(b.id)}
+                            onClick={() => selectBooking(b.id)}
                           >
                             <td className="py-3 pl-3 pr-2 align-middle text-white">{machineName(b.machine_id)}</td>
                             <td className="py-3 pr-2 align-middle text-xs text-zinc-400">
@@ -1340,17 +1354,15 @@ const fleetMachines = useMemo(
                               </div>
                             </td>
                               <td className="py-3 pl-4 pr-3 align-middle text-right">
-                                <div
-                                  className="inline-flex flex-wrap justify-end gap-1.5"
-                                  onClick={(e) => e.stopPropagation()}
-                                >
+                                <div className="inline-flex flex-wrap justify-end gap-1.5">
                                   {b.payment_status === "TRANSFER_REPORTED" &&
                                   b.status !== "CANCELLED" ? (
                                     <button
                                       type="button"
-                                      onClick={() =>
-                                        setPayment(b.id, "DEPOSIT_CONFIRMED")
-                                      }
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setPayment(b.id, "DEPOSIT_CONFIRMED");
+                                      }}
                                       className="inline-flex items-center text-xs font-medium border border-emerald-500/40 text-emerald-300 hover:bg-emerald-400 hover:text-black px-2.5 py-1.5 rounded-full transition"
                                     >
                                       {t(locale, "confirmDeposit")}
@@ -1358,17 +1370,25 @@ const fleetMachines = useMemo(
                                   ) : b.status === "CONFIRMED" ? (
                                     <button
                                       type="button"
-                                      onClick={() =>
-                                        handleStatusChange(b.id, "IN_PROGRESS")
-                                      }
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleStatusChange(b.id, "IN_PROGRESS");
+                                      }}
                                       className="inline-flex items-center text-xs font-semibold border border-brand/50 text-brand hover:bg-brand hover:text-black px-2.5 py-1.5 rounded-full transition"
                                     >
                                       Start
                                     </button>
                                   ) : (
-                                    <span className="text-[11px] text-zinc-500">
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        selectBooking(b.id);
+                                      }}
+                                      className="text-[11px] text-zinc-400 hover:text-white transition"
+                                    >
                                       Szczegóły →
-                                    </span>
+                                    </button>
                                   )}
                                 </div>
                               </td>
