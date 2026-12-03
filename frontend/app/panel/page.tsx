@@ -47,7 +47,10 @@ export default function PanelPage() {
   const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null);
   const selectedPanelRef = useRef<HTMLDivElement | null>(null);
   const [extendDaysPanel, setExtendDaysPanel] = useState("1");
-  const [dispatcherTab, setDispatcherTab] = useState<"schedule" | "fleet">("schedule");
+  const [dispatcherTab, setDispatcherTab] = useState<"schedule" | "fleet" | "org">("schedule");
+  const [orgName, setOrgName] = useState("");
+  const [orgTaxId, setOrgTaxId] = useState("");
+  const [orgIban, setOrgIban] = useState("");
   const [mthInputs, setMthInputs] = useState<Record<string, string>>({});
   const [handoverPhotos, setHandoverPhotos] = useState<Record<string, string>>({});
   const [handoverSigs, setHandoverSigs] = useState<Record<string, string>>({});
@@ -101,6 +104,16 @@ export default function PanelPage() {
       setBlocks(Array.isArray(blData) ? blData : []);
       if (machinesList[0] && !blockMachineId) {
         setBlockMachineId(machinesList[0].id);
+      }
+
+      if (authUser.role === "DISPATCHER" || authUser.role === "ADMIN") {
+        const oRes = await fetch(`${API_URL}/org/me`, { headers });
+        if (oRes.ok) {
+          const org = await oRes.json();
+          setOrgName(org.name || "");
+          setOrgTaxId(org.tax_id || "");
+          setOrgIban(org.bank_account || "");
+        }
       }
     } catch {
       show("Nie udało się pobrać danych panelu.", "error");
@@ -172,12 +185,15 @@ export default function PanelPage() {
       return true;
     });
 
-    list = [...list].sort((a, b) => {
-      const pa = a.payment_status === "TRANSFER_REPORTED" ? 0 : 1;
-      const pb = b.payment_status === "TRANSFER_REPORTED" ? 0 : 1;
-      if (pa !== pb) return pa - pb;
-      return new Date(a.start_time).getTime() - new Date(b.start_time).getTime();
-    });
+      list = [...list].sort((a, b) => {
+        const pa = a.payment_status === "TRANSFER_REPORTED" ? 0 : 1;
+        const pb = b.payment_status === "TRANSFER_REPORTED" ? 0 : 1;
+        if (pa !== pb) return pa - pb;
+        const ta = new Date(a.start_time).getTime();
+        const tb = new Date(b.start_time).getTime();
+        if (ta !== tb) return ta - tb;
+        return a.id.localeCompare(b.id);
+      });
     return list;
   }, [bookings, statusFilter, paymentFilter, timeFilter, dayFilterIso, ganttAnchor]);
 
@@ -214,6 +230,9 @@ export default function PanelPage() {
     const data = await res.json();
     if (res.ok) {
       show(`Status → ${newStatus}`);
+        if (newStatus === "IN_PROGRESS" && statusFilter === "CONFIRMED") {
+          setStatusFilter("IN_PROGRESS");
+      }
       reload();
     } else {
       show(formatApiError(data.detail, "Błąd statusu."), "error");
@@ -332,6 +351,7 @@ const handleSaveMachine = async (e: FormEvent) => {
   ? {}
   : { is_published: true }),
   };
+
   const url = editingMachineId
     ? `${API_URL}/machines/${editingMachineId}`
     : `${API_URL}/machines`;
@@ -349,6 +369,27 @@ const handleSaveMachine = async (e: FormEvent) => {
     show(formatApiError(data.detail, "Błąd zapisu maszyny."), "error");
   }
 };
+
+const handleSaveOrg = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!authUser) return;
+    const res = await fetch(`${API_URL}/org/me`, {
+      method: "PATCH",
+      headers: authHeaders(authUser.token),
+      body: JSON.stringify({
+        name: orgName.trim() || undefined,
+        bank_account: orgIban.trim() || null,
+      }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      show(data.message || "Zapisano konto.");
+      setOrgIban(data.bank_account || "");
+      reload();
+    } else {
+      show(formatApiError(data.detail, "Błąd zapisu konta."), "error");
+    }
+  };
 
 const togglePublishMachine = async (m: Machine) => {
   if (!authUser) return;
@@ -1022,6 +1063,7 @@ const fleetMachines = useMemo(
                     [
                       ["schedule", "Harmonogram"],
                       ["fleet", "Flota i blokady"],
+                      ["org", "Konto / IBAN"],
                     ] as const
                   ).map(([id, label]) => (
                     <button
@@ -1227,7 +1269,7 @@ const fleetMachines = useMemo(
                 <div>
                   <h2 className="text-lg font-semibold text-white">Harmonogram</h2>
                   <p className="mt-0.5 text-[11px] text-zinc-500">
-                    Szczegóły / klik wiersza → akcje w pasku nad listą.
+                    Klik wiersza = wybór · Akcje = PDF / przedłuż / status w pasku.
                   </p>
                 </div>
                 <div className="flex gap-1.5 flex-wrap">
@@ -1328,7 +1370,7 @@ const fleetMachines = useMemo(
                                   ? "bg-amber-500/[0.06]"
                                   : ""
                             } cursor-pointer hover:bg-white/[0.03]`}
-                            onClick={() => selectBooking(b.id)}
+                            onClick={() => setSelectedBookingId(b.id)}
                           >
                             <td className="py-3 pl-3 pr-2 align-middle text-white">{machineName(b.machine_id)}</td>
                             <td className="py-3 pr-2 align-middle text-xs text-zinc-400">
@@ -1391,7 +1433,7 @@ const fleetMachines = useMemo(
                                       }}
                                       className="text-[11px] text-zinc-400 hover:text-white transition"
                                     >
-                                      Szczegóły →
+                                      Akcje →
                                     </button>
                                   )}
                                 </div>
@@ -1406,6 +1448,50 @@ const fleetMachines = useMemo(
             </div>
             </>
             )}
+
+            {dispatcherTab === "org" && (
+              <form
+                onSubmit={handleSaveOrg}
+                className="max-w-lg rounded-3xl border border-white/[0.06] bg-[#111113] p-6 space-y-3"
+              >
+                <h3 className="font-semibold text-white">Dane wypożyczalni</h3>
+                <p className="text-xs text-zinc-500">
+                  IBAN trafia do instrukcji kaucji u klienta (tytuł DIGVO-…).
+                </p>
+                <label className="block">
+                  <span className="block text-[11px] text-zinc-500 mb-1.5 px-1">Nazwa</span>
+                  <input
+                    className={`${INPUT_CLS} rounded-full`}
+                    value={orgName}
+                    onChange={(e) => setOrgName(e.target.value)}
+                  />
+                </label>
+                <label className="block">
+                  <span className="block text-[11px] text-zinc-500 mb-1.5 px-1">NIP</span>
+                  <input
+                    className={`${INPUT_CLS} rounded-full opacity-60`}
+                    value={orgTaxId}
+                    readOnly
+                  />
+                </label>
+                <label className="block">
+                  <span className="block text-[11px] text-zinc-500 mb-1.5 px-1">IBAN (PL)</span>
+                  <input
+                    className={`${INPUT_CLS} rounded-full`}
+                    placeholder="PL61109010140000071219812874"
+                    value={orgIban}
+                    onChange={(e) => setOrgIban(e.target.value)}
+                  />
+                </label>
+                <button
+                  type="submit"
+                  className="inline-flex bg-brand hover:bg-brand-soft text-black font-semibold px-5 py-2.5 rounded-full text-sm"
+                >
+                  Zapisz
+                </button>
+              </form>
+            )}
+
 
             {dispatcherTab === "fleet" && (
             <>

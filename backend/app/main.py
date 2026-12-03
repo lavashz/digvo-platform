@@ -26,7 +26,7 @@ from app.schemas import (
     BookingScheduleUpdate, BookingPaymentUpdate,
     HandoverCreate, BlockCreate, LoginRequest, MachineCreate, MachineUpdate, TokenResponse, RegisterRequest,
     NipLookupResponse, VendorRegisterRequest,
-    WARSAW,
+    WARSAW, OrganizationUpdate
 )
 from app.auth import verify_password, create_access_token, get_current_user, hash_password
 
@@ -863,8 +863,20 @@ def create_booking(
         if new_booking.operator_id:
             operator = db.get(User, new_booking.operator_id)
         protocols = []
+        vendor_org = machine.organization if machine else None
+        client_org = None
+        if client and client.organization_id:
+            client_org = db.get(Organization, client.organization_id)
         pdf_bytes = generate_booking_pdf(
-            new_booking, machine, client, operator, protocols
+            new_booking,
+            machine,
+            client,
+            operator,
+            protocols,
+            vendor_name=vendor_org.name if vendor_org else None,
+            vendor_nip=vendor_org.tax_id if vendor_org else None,
+            client_org_name=client_org.name if client_org else None,
+            client_nip=client_org.tax_id if client_org else None,
         )
         send_booking_confirmation(
             to_email=current_user.email,
@@ -909,6 +921,9 @@ def list_bookings(
         if not current_user.organization_id:
             return []
         q = q.where(Machine.organization_id == current_user.organization_id)
+        
+    if current_user.role == UserRole.OPERATOR:
+        q = q.where(Booking.operator_id == current_user.id)
 
     bookings = db.execute(q).scalars().unique().all()
     users = db.execute(select(User)).scalars().all()
@@ -1432,7 +1447,24 @@ def download_booking_pdf(booking_id: UUID, db: Session = Depends(get_db)):
         select(HandoverProtocol).where(HandoverProtocol.booking_id == booking_id)
     ).scalars().all()
 
-    pdf_bytes = generate_booking_pdf(booking, machine, client, operator, list(protocols))
+    vendor_org = machine.organization if machine else None
+    if machine and machine.organization_id and not getattr(machine, "organization", None):
+        _ = machine.organization
+        vendor_org = machine.organization
+    client_org = None
+    if client and client.organization_id:
+        client_org = db.get(Organization, client.organization_id)
+    pdf_bytes = generate_booking_pdf(
+        booking,
+        machine,
+        client,
+        operator,
+        list(protocols),
+        vendor_name=vendor_org.name if vendor_org else None,
+        vendor_nip=vendor_org.tax_id if vendor_org else None,
+        client_org_name=client_org.name if client_org else None,
+        client_nip=client_org.tax_id if client_org else None,
+    )
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -1605,3 +1637,57 @@ def delete_machine(
             detail="Nie można usunąć — maszyna ma historię rezerwacji/blokad. Najpierw wycofaj z katalogu (odpublikuj).",
         )
     return {"message": f"Usunięto maszynę {machine.name}."}
+
+
+@app.get("/org/me")
+def get_my_org(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role not in (UserRole.DISPATCHER, UserRole.ADMIN):
+        raise HTTPException(status_code=403, detail="Tylko dyspozytor.")
+    if not current_user.organization_id:
+        raise HTTPException(status_code=400, detail="Brak organizacji.")
+    org = db.get(Organization, current_user.organization_id)
+    if not org:
+        raise HTTPException(status_code=404, detail="Nie znaleziono organizacji.")
+    return {
+        "id": str(org.id),
+        "name": org.name,
+        "tax_id": org.tax_id,
+        "bank_account": org.bank_account,
+        "base_lat": float(org.base_lat) if org.base_lat is not None else None,
+        "base_lng": float(org.base_lng) if org.base_lng is not None else None,
+    }
+
+
+@app.patch("/org/me")
+def update_my_org(
+    payload: OrganizationUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role not in (UserRole.DISPATCHER, UserRole.ADMIN):
+        raise HTTPException(status_code=403, detail="Tylko dyspozytor.")
+    if not current_user.organization_id:
+        raise HTTPException(status_code=400, detail="Brak organizacji.")
+    org = db.get(Organization, current_user.organization_id)
+    if not org:
+        raise HTTPException(status_code=404, detail="Nie znaleziono organizacji.")
+    data = payload.model_dump(exclude_unset=True)
+    if "bank_account" in data and data["bank_account"]:
+        iban = data["bank_account"].replace(" ", "").upper()
+        if not iban.startswith("PL") or len(iban) != 28:
+            raise HTTPException(status_code=400, detail="IBAN PL: PL + 26 cyfr (bez spacji).")
+        data["bank_account"] = iban
+    for key, value in data.items():
+        setattr(org, key, value)
+    db.commit()
+    db.refresh(org)
+    return {
+        "id": str(org.id),
+        "name": org.name,
+        "tax_id": org.tax_id,
+        "bank_account": org.bank_account,
+        "message": "Zapisano dane organizacji.",
+    }

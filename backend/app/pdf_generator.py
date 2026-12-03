@@ -21,13 +21,16 @@ def generate_booking_pdf(
     machine: Machine,
     client: User | None,
     operator: User | None,
-    protocols: list[HandoverProtocol]
+    protocols: list[HandoverProtocol],
+    vendor_name: str | None = None,
+    vendor_nip: str | None = None,
+    client_org_name: str | None = None,
+    client_nip: str | None = None,
 ) -> bytes:
     pdf = FPDF()
     pdf.add_page()
     pdf.set_auto_page_break(auto=True, margin=15)
 
-    # Nagłówek dokumentu
     pdf.set_font("Helvetica", "B", 16)
     pdf.cell(0, 10, "DIGVO - UMOWA NAJMU I PROTOKOL ZDAWCZO-ODBIORCZY", new_x="LMARGIN", new_y="NEXT")
 
@@ -36,14 +39,25 @@ def generate_booking_pdf(
     pdf.cell(0, 6, f"Numer zlecenia: {booking.id}  |  Status: {booking.status.value}", new_x="LMARGIN", new_y="NEXT")
     pdf.ln(4)
 
-    # Sekcja 1: Strony umowy
     pdf.set_text_color(0, 0, 0)
     pdf.set_font("Helvetica", "B", 12)
     pdf.cell(0, 8, "1. STRONY UMOWY", new_x="LMARGIN", new_y="NEXT")
     pdf.set_font("Helvetica", "", 10)
-    pdf.cell(0, 6, "Wynajmujacy: Dostawca z marketplace Digvo", new_x="LMARGIN", new_y="NEXT")
-    client_label = f"{client.full_name} ({client.email})" if client else "Klient zarejestrowany"
-    pdf.cell(0, 6, clean_pl(f"Najemca: {client_label}"), new_x="LMARGIN", new_y="NEXT")
+    wyn = vendor_name or "Dostawca z marketplace Digvo"
+    wyn_line = f"Wynajmujacy: {wyn}"
+    if vendor_nip:
+        wyn_line += f" (NIP: {vendor_nip})"
+    pdf.cell(0, 6, clean_pl(wyn_line), new_x="LMARGIN", new_y="NEXT")
+    if client_org_name:
+        naj = f"Najemca: {client_org_name}"
+        if client_nip:
+            naj += f" (NIP: {client_nip})"
+        pdf.cell(0, 6, clean_pl(naj), new_x="LMARGIN", new_y="NEXT")
+        if client:
+            pdf.cell(0, 6, clean_pl(f"Osoba kontaktowa: {client.full_name} ({client.email})"), new_x="LMARGIN", new_y="NEXT")
+    else:
+        client_label = f"{client.full_name} ({client.email})" if client else "Klient zarejestrowany"
+        pdf.cell(0, 6, clean_pl(f"Najemca: {client_label}"), new_x="LMARGIN", new_y="NEXT")
     pdf.ln(4)
 
     # Sekcja 2: Przedmiot najmu i logistyka

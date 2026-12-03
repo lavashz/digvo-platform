@@ -176,3 +176,8 @@ class VendorRegisterRequest(BaseModel):
 
 class BookingPaymentUpdate(BaseModel):
     payment_status: str  # AWAITING_TRANSFER | TRANSFER_REPORTED | DEPOSIT_CONFIRMED
+    
+
+class OrganizationUpdate(BaseModel):
+    bank_account: str | None = Field(default=None, max_length=34)
+    name: str | None = Field(default=None, min_length=2, max_length=255)
