@@ -26,7 +26,7 @@ from app.schemas import (
     BookingScheduleUpdate, BookingPaymentUpdate,
     HandoverCreate, BlockCreate, LoginRequest, MachineCreate, MachineUpdate, TokenResponse, RegisterRequest,
     NipLookupResponse, VendorRegisterRequest,
-    WARSAW, OrganizationUpdate, ExtensionPaymentUpdate, DepositSettlementUpdate
+    WARSAW, OrganizationUpdate, ExtensionPaymentUpdate, DepositSettlementUpdate, RentalPaymentUpdate
 )
 from app.auth import verify_password, create_access_token, get_current_user, hash_password
 
@@ -147,6 +147,74 @@ def _settlement_fields(db: Session, booking: Booking) -> dict:
         "deposit_hold_net": 0.0,
         "deposit_refund_net": float(pay.amount_net),
     }
+
+
+def _rental_payment(db: Session, booking_id: UUID) -> Payment | None:
+    return db.execute(
+        select(Payment)
+        .where(
+            Payment.booking_id == booking_id,
+            Payment.kind == "RENTAL",
+        )
+        .order_by(Payment.created_at.desc())
+        .limit(1)
+    ).scalars().first()
+
+
+def _extension_amount_sum(db: Session, booking_id: UUID) -> Decimal:
+    rows = db.execute(
+        select(Payment).where(
+            Payment.booking_id == booking_id,
+            Payment.kind == "EXTENSION",
+        )
+    ).scalars().all()
+    total = Decimal("0.00")
+    for row in rows:
+        total += Decimal(str(row.amount_net or 0))
+    return total.quantize(Decimal("0.01"))
+
+
+def _rental_fields(db: Session, booking: Booking) -> dict:
+    title = f"DIGVO-RENT-{str(booking.id)[:8].upper()}"
+    pay = _rental_payment(db, booking.id)
+    if pay:
+        return {
+            "rental_due_net": float(pay.amount_net),
+            "rental_status": pay.status,
+            "rental_transfer_title": title,
+        }
+    legacy = (
+        Decimal(str(booking.total_price_net or 0)) - _extension_amount_sum(db, booking.id)
+    ).quantize(Decimal("0.01"))
+    if legacy < Decimal("0.00"):
+        legacy = Decimal("0.00")
+    return {
+        "rental_due_net": float(legacy),
+        "rental_status": "DUE" if legacy > Decimal("0.00") else None,
+        "rental_transfer_title": title,
+    }
+
+
+def _ensure_rental_payment(db: Session, booking: Booking, machine: Machine) -> Payment:
+    pay = _rental_payment(db, booking.id)
+    if pay:
+        return pay
+    amount = Decimal(str(_rental_fields(db, booking)["rental_due_net"])).quantize(Decimal("0.01"))
+    pay = Payment(
+        booking_id=booking.id,
+        organization_id=machine.organization_id,
+        payer_user_id=booking.client_id,
+        kind="RENTAL",
+        method="BANK_TRANSFER",
+        amount_net=amount,
+        amount_gross=(amount * Decimal("1.23")).quantize(Decimal("0.01")),
+        currency="PLN",
+        status="DUE",
+        external_ref=f"DIGVO-RENT-{str(booking.id)[:8].upper()}",
+    )
+    db.add(pay)
+    db.flush()
+    return pay
 
 app = FastAPI(
     title="Digvo API",
@@ -919,7 +987,22 @@ def create_booking(
             status_code=409,
             detail="Konflikt terminów! Maszyna, operator lub transport zostali właśnie zarezerwowani.",
         )
-        
+    db.add(
+        Payment(
+            booking_id=new_booking.id,
+            organization_id=machine.organization_id,
+            payer_user_id=current_user.id,
+            kind="RENTAL",
+            method="BANK_TRANSFER",
+            amount_net=total_price,
+            amount_gross=(total_price * Decimal("1.23")).quantize(Decimal("0.01")),
+            currency="PLN",
+            status="DUE",
+            external_ref=f"DIGVO-RENT-{str(new_booking.id)[:8].upper()}",
+        )
+    )
+    db.commit()
+    
     try:
         client = current_user
         operator = None
@@ -1025,6 +1108,7 @@ def list_bookings(
             **_payment_fields(b, machine),
             **_extension_fields(db, b),
             **_settlement_fields(db, b),
+            **_rental_fields(db, b),
             "protocols": [
                 {
                     "protocol_type": p.protocol_type,
@@ -1634,6 +1718,7 @@ def list_my_bookings(
             **_payment_fields(b, machine),
             **_extension_fields(db, b),
             **_settlement_fields(db, b),
+            **_rental_fields(db, b),
             "protocols": [
                 {
                     "protocol_type": p.protocol_type,
@@ -1934,4 +2019,55 @@ def update_deposit_settlement(
         "id": str(booking.id),
         **_payment_fields(booking, machine),
         **_settlement_fields(db, booking),
+    }
+    
+
+@app.patch("/bookings/{booking_id}/rental-payment")
+def update_rental_payment(
+    booking_id: UUID,
+    payload: RentalPaymentUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    booking = db.get(Booking, booking_id)
+    if not booking:
+        raise HTTPException(status_code=404, detail="Nie znaleziono rezerwacji.")
+    machine = db.get(Machine, booking.machine_id)
+    if not machine:
+        raise HTTPException(status_code=404, detail="Nie znaleziono maszyny.")
+
+    if booking.status == BookingStatus.CANCELLED:
+        raise HTTPException(status_code=409, detail="Anulowane zlecenie — brak opłaty najmu.")
+
+    pay = _ensure_rental_payment(db, booking, machine)
+    new_status = (payload.status or "").strip().upper()
+    if new_status not in ("REPORTED", "CONFIRMED"):
+        raise HTTPException(status_code=400, detail="Status najmu: REPORTED albo CONFIRMED.")
+
+    is_client = current_user.role == UserRole.CLIENT and booking.client_id == current_user.id
+    is_staff = current_user.role in (UserRole.DISPATCHER, UserRole.ADMIN)
+
+    if is_client:
+        if new_status != "REPORTED":
+            raise HTTPException(status_code=403, detail="Klient może tylko zgłosić przelew najmu.")
+        if pay.status == "CONFIRMED":
+            raise HTTPException(status_code=409, detail="Najem jest już potwierdzony.")
+        pay.status = "REPORTED"
+        pay.reported_at = datetime.now(WARSAW)
+    elif is_staff:
+        _assert_machine_scope(current_user, machine)
+        pay.status = new_status
+        if new_status == "REPORTED":
+            pay.reported_at = datetime.now(WARSAW)
+        if new_status == "CONFIRMED":
+            pay.confirmed_at = datetime.now(WARSAW)
+    else:
+        raise HTTPException(status_code=403, detail="Brak uprawnień do opłaty najmu.")
+
+    db.commit()
+    db.refresh(pay)
+    return {
+        "id": str(booking.id),
+        **_rental_fields(db, booking),
+        **_payment_fields(booking, machine),
     }

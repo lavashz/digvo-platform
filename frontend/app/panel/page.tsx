@@ -165,7 +165,11 @@ export default function PanelPage() {
 
     let list = bookings.filter((b) => {
       if (statusFilter !== "ALL" && b.status !== statusFilter) return false;
-      if (paymentFilter !== "ALL" && b.payment_status !== paymentFilter) return false;
+      if (paymentFilter !== "ALL" && !(
+        b.payment_status === "TRANSFER_REPORTED" ||
+        b.rental_status === "REPORTED" ||
+        b.extension_status === "REPORTED"
+      )) return false;
       const s = new Date(b.start_time);
       const e = new Date(b.end_time);
       if (timeFilter === "TODAY") {
@@ -186,8 +190,12 @@ export default function PanelPage() {
     });
 
       list = [...list].sort((a, b) => {
-        const pa = a.payment_status === "TRANSFER_REPORTED" ? 0 : 1;
-        const pb = b.payment_status === "TRANSFER_REPORTED" ? 0 : 1;
+        const needs = (x: Booking) =>
+          x.payment_status === "TRANSFER_REPORTED" ||
+          x.rental_status === "REPORTED" ||
+          x.extension_status === "REPORTED";
+        const pa = needs(a) ? 0 : 1;
+        const pb = needs(b) ? 0 : 1;
         if (pa !== pb) return pa - pb;
         const ta = new Date(a.start_time).getTime();
         const tb = new Date(b.start_time).getTime();
@@ -314,6 +322,91 @@ export default function PanelPage() {
     }
   };
 
+  const setRentalPayment = async (bookingId: string) => {
+    if (!authUser) return;
+    const res = await fetch(`${API_URL}/bookings/${bookingId}/rental-payment`, {
+      method: "PATCH",
+      headers: authHeaders(authUser.token),
+      body: JSON.stringify({ status: "CONFIRMED" }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      show(t(locale, "rentalHintConfirmed"));
+      await reload();
+    } else {
+      show(formatApiError(data.detail, "Błąd płatności najmu."), "error");
+    }
+  };
+
+  const needsPayConfirm = (b: Booking) =>
+    b.status !== "CANCELLED" &&
+    (b.payment_status === "TRANSFER_REPORTED" ||
+      b.rental_status === "REPORTED" ||
+      b.extension_status === "REPORTED");
+
+  const payRowState = (b: Booking) => {
+    if (needsPayConfirm(b)) return "wait";
+    if (
+      b.status !== "CANCELLED" &&
+      ((!b.payment_status || b.payment_status === "AWAITING_TRANSFER") ||
+        ((b.rental_due_net ?? 0) > 0 &&
+          b.rental_status !== "REPORTED" &&
+          b.rental_status !== "CONFIRMED") ||
+        b.extension_status === "DUE")
+    )
+      return "due";
+    return "done";
+  };
+
+  const confirmOpenPayments = async (bookingId: string) => {
+    if (!authUser) return;
+    const b = bookings.find((x) => x.id === bookingId);
+    if (!b) return;
+    const headers = authHeaders(authUser.token);
+    try {
+      if (b.payment_status === "TRANSFER_REPORTED") {
+        const res = await fetch(`${API_URL}/bookings/${bookingId}/payment`, {
+          method: "PATCH",
+          headers,
+          body: JSON.stringify({ payment_status: "DEPOSIT_CONFIRMED" }),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          show(formatApiError(data.detail, "Błąd płatności."), "error");
+          return;
+        }
+      }
+      if (b.rental_status === "REPORTED") {
+        const res = await fetch(`${API_URL}/bookings/${bookingId}/rental-payment`, {
+          method: "PATCH",
+          headers,
+          body: JSON.stringify({ status: "CONFIRMED" }),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          show(formatApiError(data.detail, "Błąd płatności najmu."), "error");
+          return;
+        }
+      }
+      if (b.extension_status === "REPORTED") {
+        const res = await fetch(`${API_URL}/bookings/${bookingId}/extension-payment`, {
+          method: "PATCH",
+          headers,
+          body: JSON.stringify({ status: "CONFIRMED" }),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          show(formatApiError(data.detail, t(locale, "extendFail")), "error");
+          return;
+        }
+      }
+      show(t(locale, "payConfirmAll"));
+      await reload();
+    } catch {
+      show("Błąd płatności.", "error");
+    }
+  };
+  
   const handleSchedule = async (args: {
     bookingId: string;
     start_time: string;
@@ -1197,32 +1290,24 @@ const fleetMachines = useMemo(
                    {selectedBooking.total_price_net} zł ·{" "}
                    {statusMeta(selectedBooking.status, locale).label}
                  </p>
-                 {(selectedBooking.deposit_required ?? 0) > 0 && (
-                    <p className="mt-1 text-xs text-zinc-400">
-                      Kaucja:{" "}
-                      <span className="tabular-nums text-zinc-200">
-                        {selectedBooking.deposit_required} zł
-                      </span>
-                      {" · "}
-                      <span className={paymentMeta(selectedBooking.payment_status, locale).cls + " px-2 py-0.5 rounded-full text-[10px]"}>
-                        {paymentMeta(selectedBooking.payment_status, locale).label}
-                      </span>
-                    </p>
-                  )}
+                 <p className="mt-1 text-xs text-zinc-400">
+                   {t(locale, "depositAmount")}: {selectedBooking.deposit_required ?? 0} zł
+                   {" · "}
+                   {t(locale, "rentalDue")}: {selectedBooking.rental_due_net ?? 0} zł
+                   {(selectedBooking.extension_due_net ?? 0) > 0
+                     ? ` · ${t(locale, "extensionDue")}: ${selectedBooking.extension_due_net} zł`
+                     : ""}
+                 </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
 
-                  {selectedBooking.status !== "CANCELLED" &&
-                    selectedBooking.payment_status === "TRANSFER_REPORTED" && (
+                   {needsPayConfirm(selectedBooking) && (
                     <button
                       type="button"
-                      onClick={() => setPayment(selectedBooking.id, "DEPOSIT_CONFIRMED")}
+                      onClick={() => confirmOpenPayments(selectedBooking.id)}
                       className="inline-flex items-center text-xs font-semibold border border-emerald-500/40 text-emerald-300 hover:bg-emerald-400 hover:text-black px-2.5 py-1.5 rounded-full transition"
                     >
-                      {t(locale, "confirmDeposit")}
-                      {(selectedBooking.deposit_required ?? 0) > 0
-                        ? ` (${selectedBooking.deposit_required} zł)`
-                        : ""}
+                      {t(locale, "payConfirmAll")}
                     </button>
                   )}
 
@@ -1234,25 +1319,7 @@ const fleetMachines = useMemo(
                   >
                     PDF
                   </a>
-                  {(selectedBooking.extension_due_net ?? 0) > 0 && (
-                    <div className="flex flex-col items-end gap-1">
-                      <span className="text-[11px] text-zinc-400 tabular-nums">
-                        {t(locale, "extensionDue")}: {selectedBooking.extension_due_net} zł
-                        {selectedBooking.extension_status
-                          ? ` · ${selectedBooking.extension_status}`
-                          : ""}
-                      </span>
-                      {selectedBooking.extension_status === "REPORTED" && (
-                        <button
-                          type="button"
-                          onClick={() => setExtensionPayment(selectedBooking.id)}
-                          className="inline-flex items-center text-xs font-medium border border-brand/40 text-brand hover:bg-brand hover:text-black px-3 py-1.5 rounded-full transition"
-                        >
-                          {t(locale, "extensionConfirm")}
-                        </button>
-                      )}
-                    </div>
-                  )}
+                  
                   {(selectedBooking.status === "COMPLETED" ||
                     selectedBooking.status === "CANCELLED") &&
                     selectedBooking.payment_status === "DEPOSIT_CONFIRMED" &&
@@ -1273,6 +1340,7 @@ const fleetMachines = useMemo(
                         {t(locale, "depositHold")}
                       </button>
                     </div>
+
                   )}
                   {selectedBooking.deposit_settlement && (
                     <span className="text-[11px] text-zinc-400">
@@ -1281,6 +1349,7 @@ const fleetMachines = useMemo(
                         : t(locale, "depositSettleRefunded")}
                     </span>
                   )}
+                  
                   {(selectedBooking.status === "CONFIRMED" ||
                     selectedBooking.status === "IN_PROGRESS") && (
                     <div className="inline-flex items-center gap-1.5">
@@ -1445,7 +1514,7 @@ const fleetMachines = useMemo(
                             className={`${
                               selected
                                 ? "bg-white/[0.04]"
-                                : b.payment_status === "TRANSFER_REPORTED"
+                                : needsPayConfirm(b)
                                   ? "bg-amber-500/[0.06]"
                                   : ""
                             } cursor-pointer hover:bg-white/[0.03]`}
@@ -1473,24 +1542,33 @@ const fleetMachines = useMemo(
                                 <span className={`text-[11px] px-2 py-1 rounded-full ${st.cls}`}>
                                   {st.label}
                                 </span>
-                                <span className={`text-[10px] px-2 py-0.5 rounded-full ${paymentMeta(b.payment_status, locale).cls}`}>
-                                  {paymentMeta(b.payment_status, locale).label}
+                                <span className={`text-[10px] px-2 py-0.5 rounded-full ${
+                                  payRowState(b) === "wait"
+                                    ? "bg-amber-500/10 text-amber-300 border border-amber-500/20"
+                                    : payRowState(b) === "due"
+                                      ? "bg-white/[0.06] text-zinc-300 border border-white/10"
+                                      : "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+                                }`}>
+                                  {payRowState(b) === "wait"
+                                    ? t(locale, "payCardWait")
+                                    : payRowState(b) === "due"
+                                      ? t(locale, "payCardDue")
+                                      : t(locale, "payCardDone")}
                                 </span>
                               </div>
                             </td>
                               <td className="py-3 pl-4 pr-3 align-middle text-right">
                                 <div className="inline-flex flex-wrap justify-end gap-1.5">
-                                  {b.payment_status === "TRANSFER_REPORTED" &&
-                                  b.status !== "CANCELLED" ? (
+                                  {needsPayConfirm(b) ? (
                                     <button
                                       type="button"
                                       onClick={(e) => {
                                         e.stopPropagation();
-                                        setPayment(b.id, "DEPOSIT_CONFIRMED");
+                                        confirmOpenPayments(b.id);
                                       }}
                                       className="inline-flex items-center text-xs font-medium border border-emerald-500/40 text-emerald-300 hover:bg-emerald-400 hover:text-black px-2.5 py-1.5 rounded-full transition"
                                     >
-                                      {t(locale, "confirmDeposit")}
+                                      {t(locale, "payConfirmAll")}
                                     </button>
                                   ) : b.status === "CONFIRMED" ? (
                                     <button

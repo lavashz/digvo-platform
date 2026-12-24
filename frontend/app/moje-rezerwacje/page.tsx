@@ -176,6 +176,95 @@ const dismissNextSteps = () => {
     }
   };
 
+  const reportRental = async (bookingId: string) => {
+    if (!authUser) return;
+    const res = await fetch(`${API_URL}/bookings/${bookingId}/rental-payment`, {
+      method: "PATCH",
+      headers: authHeaders(authUser.token),
+      body: JSON.stringify({ status: "REPORTED" }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      show(t(locale, "rentalHintReported"));
+      reloadMine();
+    } else {
+      show(formatApiError(data.detail, t(locale, "extendFail")), "error");
+    }
+  };
+
+  const needsClientPay = (b: Booking) =>
+    b.status !== "CANCELLED" &&
+    ((!b.payment_status || b.payment_status === "AWAITING_TRANSFER") ||
+      ((b.rental_due_net ?? 0) > 0 &&
+        b.rental_status !== "REPORTED" &&
+        b.rental_status !== "CONFIRMED") ||
+      b.extension_status === "DUE");
+
+    const payCardState = (b: Booking) => {
+    if (b.deposit_settlement === "REFUNDED") return "done";
+    if (b.deposit_settlement === "HELD") return "held";
+    if (b.status === "CANCELLED" && b.payment_status !== "DEPOSIT_CONFIRMED") return "cancelled";
+    if (needsClientPay(b)) return "due";
+    if (
+      b.payment_status === "TRANSFER_REPORTED" ||
+      b.rental_status === "REPORTED" ||
+      b.extension_status === "REPORTED"
+    )
+      return "wait";
+    return "done";
+  };
+
+  const reportOpenPayments = async (b: Booking) => {
+    if (!authUser) return;
+    const headers = authHeaders(authUser.token);
+    try {
+      if (!b.payment_status || b.payment_status === "AWAITING_TRANSFER") {
+        const res = await fetch(`${API_URL}/bookings/${b.id}/payment`, {
+          method: "PATCH",
+          headers,
+          body: JSON.stringify({ payment_status: "TRANSFER_REPORTED" }),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          show(formatApiError(data.detail, "Nie udało się zgłosić przelewu."), "error");
+          return;
+        }
+      }
+      if (
+        (b.rental_due_net ?? 0) > 0 &&
+        b.rental_status !== "REPORTED" &&
+        b.rental_status !== "CONFIRMED"
+      ) {
+        const res = await fetch(`${API_URL}/bookings/${b.id}/rental-payment`, {
+          method: "PATCH",
+          headers,
+          body: JSON.stringify({ status: "REPORTED" }),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          show(formatApiError(data.detail, t(locale, "extendFail")), "error");
+          return;
+        }
+      }
+      if (b.extension_status === "DUE") {
+        const res = await fetch(`${API_URL}/bookings/${b.id}/extension-payment`, {
+          method: "PATCH",
+          headers,
+          body: JSON.stringify({ status: "REPORTED" }),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          show(formatApiError(data.detail, t(locale, "extendFail")), "error");
+          return;
+        }
+      }
+      show(t(locale, "payCardWait"));
+      reloadMine();
+    } catch {
+      show("Nie udało się zgłosić przelewu.", "error");
+    }
+  };
+
   const cancelBooking = async (bookingId: string) => {
     if (!authUser) return;
     const res = await fetch(`${API_URL}/bookings/${bookingId}/status`, {
@@ -376,142 +465,167 @@ const dismissNextSteps = () => {
                           <span className={`px-2.5 py-1 rounded-full text-[11px] ${st.cls}`}>
                             {st.label}
                           </span>
-                          <span className={`inline-flex w-fit px-2.5 py-1 rounded-full text-[11px] ${paymentMeta(b.payment_status, locale).cls}`}>
-                            {paymentMeta(b.payment_status, locale).label}
-                          </span>
-                          {(b.deposit_required ?? 0) > 0 && (
-                            <div className="text-[11px] text-zinc-500 max-w-[14rem] leading-snug space-y-1">
-                              <p>
-                                {t(locale, "depositAmount")}:{" "}
-                                <span className="tabular-nums text-zinc-200">
-                                  {money(b.deposit_required || 0)}
-                                </span>
-                              </p>
-                              {b.payment_status !== "DEPOSIT_CONFIRMED" && (
-                                <>
-                                  {b.deposit_payee && (
-                                    <p>
-                                      {t(locale, "depositPayTo")}:{" "}
-                                      <span className="text-zinc-300">{b.deposit_payee}</span>
-                                    </p>
-                                  )}
-
-                                  {b.deposit_iban && (
-                                    <p>
-                                      {t(locale, "depositIban")}:{" "}
+                                                    {(() => {
+                            const state = payCardState(b);
+                            const showPayInfo =
+                              state === "due" ||
+                              state === "wait" ||
+                              (b.deposit_required ?? 0) > 0 ||
+                              (b.rental_due_net ?? 0) > 0;
+                            if (!showPayInfo) return null;
+                            return (
+                              <div className="mt-1 w-full max-w-[16rem] rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3 text-[11px] text-zinc-400 space-y-2">
+                                <p className="text-xs font-medium text-white">
+                                  {state === "due"
+                                    ? t(locale, "payCardDue")
+                                    : state === "wait"
+                                      ? t(locale, "payCardWait")
+                                      : state === "held"
+                                        ? t(locale, "depositSettleHeld")
+                                        : state === "cancelled"
+                                          ? statusMeta("CANCELLED", locale).label
+                                          : b.deposit_settlement === "REFUNDED"
+                                            ? t(locale, "depositSettleRefunded")
+                                            : t(locale, "payCardDone")}
+                                </p>
+                                {(state === "due" || state === "wait") && (
+                                  <>
+                                    {b.deposit_payee && (
+                                      <p>
+                                        {t(locale, "depositPayTo")}:{" "}
+                                        <span className="text-zinc-200">{b.deposit_payee}</span>
+                                      </p>
+                                    )}
+                                    {b.deposit_iban && (
                                       <button
                                         type="button"
-                                        className="tabular-nums text-brand hover:text-brand-soft break-all text-left"
-                                        title={t(locale, "depositCopyIban")}
+                                        className="block text-left tabular-nums text-brand hover:text-brand-soft break-all"
                                         onClick={() => {
-                                          navigator.clipboard?.writeText(
-                                            b.deposit_iban || ""
-                                          );
+                                          navigator.clipboard?.writeText(b.deposit_iban || "");
                                           show(t(locale, "depositCopyIban"), "info");
                                         }}
                                       >
                                         {b.deposit_iban}
                                       </button>
-                                    </p>
-                                  )}
+                                    )}
+                                  </>
+                                )}
 
-                                  {b.deposit_transfer_title && (
-                                    <p>
-                                      {t(locale, "depositTitle")}:{" "}
-                                      <button
-                                        type="button"
-                                        className="tabular-nums text-brand hover:text-brand-soft"
-                                        title={t(locale, "depositCopyHint")}
-                                        onClick={() => {
-                                          navigator.clipboard?.writeText(
-                                            b.deposit_transfer_title || ""
-                                          );
-                                          show(t(locale, "depositCopyHint"), "info");
-                                        }}
-                                      >
-                                        {b.deposit_transfer_title}
-                                      </button>
-                                    </p>
+                                {(b.deposit_required ?? 0) > 0 && (
+                                  <p>
+                                    {t(locale, "depositAmount")}:{" "}
+                                    <span className="tabular-nums text-zinc-200">
+                                      {money(b.deposit_required || 0)}
+                                    </span>
+                                    {" · "}
+                                    {b.payment_status === "DEPOSIT_CONFIRMED"
+                                      ? t(locale, "payLineDone")
+                                      : b.payment_status === "TRANSFER_REPORTED"
+                                        ? t(locale, "payLineWait")
+                                        : t(locale, "payLineOpen")}
+                                    {b.deposit_transfer_title &&
+                                      b.payment_status !== "DEPOSIT_CONFIRMED" && (
+                                        <>
+                                          {" · "}
+                                          <button
+                                            type="button"
+                                            className="text-brand hover:text-brand-soft"
+                                            onClick={() => {
+                                              navigator.clipboard?.writeText(
+                                                b.deposit_transfer_title || ""
+                                              );
+                                              show(t(locale, "depositCopyHint"), "info");
+                                            }}
+                                          >
+                                            {b.deposit_transfer_title}
+                                          </button>
+                                        </>
+                                      )}
+                                  </p>
+                                )}
+
+                                {(b.rental_due_net ?? 0) > 0 && b.status !== "CANCELLED" && (
+                                  <p>
+                                    {t(locale, "rentalDue")}:{" "}
+                                    <span className="tabular-nums text-zinc-200">
+                                      {money(b.rental_due_net || 0)}
+                                    </span>
+                                    {" · "}
+                                    {b.rental_status === "CONFIRMED"
+                                      ? t(locale, "payLineDone")
+                                      : b.rental_status === "REPORTED"
+                                        ? t(locale, "payLineWait")
+                                        : t(locale, "payLineOpen")}
+                                    {b.rental_transfer_title &&
+                                      b.rental_status !== "CONFIRMED" && (
+                                        <>
+                                          {" · "}
+                                          <button
+                                            type="button"
+                                            className="text-brand hover:text-brand-soft"
+                                            onClick={() => {
+                                              navigator.clipboard?.writeText(
+                                                b.rental_transfer_title || ""
+                                              );
+                                              show(t(locale, "depositCopyHint"), "info");
+                                            }}
+                                          >
+                                            {b.rental_transfer_title}
+                                          </button>
+                                        </>
+                                      )}
+                                  </p>
+                                )}
+
+                                {(b.extension_due_net ?? 0) > 0 && (
+                                  <p>
+                                    {t(locale, "extensionDue")}:{" "}
+                                    <span className="tabular-nums text-zinc-200">
+                                      {money(b.extension_due_net || 0)}
+                                    </span>
+                                    {" · "}
+                                    {b.extension_status === "REPORTED"
+                                      ? t(locale, "payLineWait")
+                                      : t(locale, "payLineOpen")}
+                                    {b.extension_transfer_title && (
+                                      <>
+                                        {" · "}
+                                        <button
+                                          type="button"
+                                          className="text-brand hover:text-brand-soft"
+                                          onClick={() => {
+                                            navigator.clipboard?.writeText(
+                                              b.extension_transfer_title || ""
+                                            );
+                                            show(t(locale, "depositCopyHint"), "info");
+                                          }}
+                                        >
+                                          {b.extension_transfer_title}
+                                        </button>
+                                      </>
+                                    )}
+                                  </p>
+                                )}
+
+                                {(b.status === "COMPLETED" || b.status === "CANCELLED") &&
+                                  b.payment_status === "DEPOSIT_CONFIRMED" &&
+                                  !b.deposit_settlement && (
+                                    <p>{t(locale, "depositSettlePending")}</p>
                                   )}
-                                </>
-                              )}
-                              <p>
-                                {b.deposit_settlement === "REFUNDED"
-                                  ? t(locale, "depositSettleRefunded")
-                                  : b.deposit_settlement === "HELD"
-                                    ? `${t(locale, "depositSettleHeld")} ${money(b.deposit_hold_net || 0)}`
-                                    : b.payment_status === "DEPOSIT_CONFIRMED" &&
-                                        (b.status === "COMPLETED" || b.status === "CANCELLED")
-                                      ? t(locale, "depositSettlePending")
-                                      : b.payment_status === "DEPOSIT_CONFIRMED"
-                                        ? t(locale, "depositHintConfirmed")
-                                        : b.payment_status === "TRANSFER_REPORTED"
-                                          ? t(locale, "depositHintReported")
-                                          : t(locale, "depositHintAwaiting")}
-                              </p>
-                            </div>
-                          )}
-                          {(b.extension_due_net ?? 0) > 0 && (
-                            <div className="text-[11px] text-zinc-500 max-w-[14rem] leading-snug space-y-1">
-                              <p>
-                                {t(locale, "extensionDue")}:{" "}
-                                <span className="tabular-nums text-zinc-200">
-                                  {money(b.extension_due_net || 0)}
-                                </span>
-                              </p>
-                              {b.deposit_iban && b.extension_status === "DUE" && (
-                                <p>
-                                  {t(locale, "depositIban")}:{" "}
-                                  <span className="tabular-nums text-zinc-300 break-all">
-                                    {b.deposit_iban}
-                                  </span>
-                                </p>
-                              )}
-                              {b.extension_transfer_title && (
-                                <p>
-                                  {t(locale, "depositTitle")}:{" "}
-                                  <button
-                                    type="button"
-                                    className="tabular-nums text-brand hover:text-brand-soft"
-                                    onClick={() => {
-                                      navigator.clipboard?.writeText(
-                                        b.extension_transfer_title || ""
-                                      );
-                                      show(t(locale, "depositCopyHint"), "info");
-                                    }}
-                                  >
-                                    {b.extension_transfer_title}
-                                  </button>
-                                </p>
-                              )}
-                              <p>
-                                {b.extension_status === "REPORTED"
-                                  ? t(locale, "extensionHintReported")
-                                  : t(locale, "extensionHintDue")}
-                              </p>
-                            </div>
-                          )}
+                              </div>
+                            );
+                          })()}
                         </div>
                       </td>
                       <td className="py-4 pl-4 pr-3 align-middle text-right">
                         <div className="flex flex-col items-end gap-1.5">
-                          {b.extension_status === "DUE" && b.status !== "CANCELLED" && (
+                          {needsClientPay(b) && (
                             <button
                               type="button"
-                              onClick={() => reportExtension(b.id)}
+                              onClick={() => reportOpenPayments(b)}
                               className="inline-flex items-center text-xs font-medium border border-brand/40 text-brand hover:bg-brand hover:text-black px-3 py-1.5 rounded-full transition"
                             >
-                              {t(locale, "extensionReport")}
-                            </button>
-                          )}
-                          {(!b.payment_status || b.payment_status === "AWAITING_TRANSFER") &&
-                            b.status !== "CANCELLED" && (
-                            <button
-                              type="button"
-                              onClick={() => reportTransfer(b.id)}
-                              className="inline-flex items-center text-xs font-medium border border-white/20 text-zinc-200 hover:bg-white hover:text-black px-3 py-1.5 rounded-full transition"
-                            >
-                              {t(locale, "reportTransfer")}
+                              {t(locale, "payReportAll")}
                             </button>
                           )}
                           <div className="inline-flex flex-wrap justify-end items-center gap-1.5">
