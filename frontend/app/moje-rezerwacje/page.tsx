@@ -160,6 +160,22 @@ const dismissNextSteps = () => {
     reloadMine();
   };
 
+  const reportExtension = async (bookingId: string) => {
+    if (!authUser) return;
+    const res = await fetch(`${API_URL}/bookings/${bookingId}/extension-payment`, {
+      method: "PATCH",
+      headers: authHeaders(authUser.token),
+      body: JSON.stringify({ status: "REPORTED" }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      show(t(locale, "extensionHintReported"));
+      reloadMine();
+    } else {
+      show(formatApiError(data.detail, t(locale, "extendFail")), "error");
+    }
+  };
+
   const cancelBooking = async (bookingId: string) => {
     if (!authUser) return;
     const res = await fetch(`${API_URL}/bookings/${bookingId}/status`, {
@@ -428,10 +444,59 @@ const dismissNextSteps = () => {
                               </p>
                             </div>
                           )}
+                          {(b.extension_due_net ?? 0) > 0 && (
+                            <div className="text-[11px] text-zinc-500 max-w-[14rem] leading-snug space-y-1">
+                              <p>
+                                {t(locale, "extensionDue")}:{" "}
+                                <span className="tabular-nums text-zinc-200">
+                                  {money(b.extension_due_net || 0)}
+                                </span>
+                              </p>
+                              {b.deposit_iban && b.extension_status === "DUE" && (
+                                <p>
+                                  {t(locale, "depositIban")}:{" "}
+                                  <span className="tabular-nums text-zinc-300 break-all">
+                                    {b.deposit_iban}
+                                  </span>
+                                </p>
+                              )}
+                              {b.extension_transfer_title && (
+                                <p>
+                                  {t(locale, "depositTitle")}:{" "}
+                                  <button
+                                    type="button"
+                                    className="tabular-nums text-brand hover:text-brand-soft"
+                                    onClick={() => {
+                                      navigator.clipboard?.writeText(
+                                        b.extension_transfer_title || ""
+                                      );
+                                      show(t(locale, "depositCopyHint"), "info");
+                                    }}
+                                  >
+                                    {b.extension_transfer_title}
+                                  </button>
+                                </p>
+                              )}
+                              <p>
+                                {b.extension_status === "REPORTED"
+                                  ? t(locale, "extensionHintReported")
+                                  : t(locale, "extensionHintDue")}
+                              </p>
+                            </div>
+                          )}
                         </div>
                       </td>
                       <td className="py-4 pl-4 pr-3 align-middle text-right">
                         <div className="flex flex-col items-end gap-1.5">
+                          {b.extension_status === "DUE" && b.status !== "CANCELLED" && (
+                            <button
+                              type="button"
+                              onClick={() => reportExtension(b.id)}
+                              className="inline-flex items-center text-xs font-medium border border-brand/40 text-brand hover:bg-brand hover:text-black px-3 py-1.5 rounded-full transition"
+                            >
+                              {t(locale, "extensionReport")}
+                            </button>
+                          )}
                           {(!b.payment_status || b.payment_status === "AWAITING_TRANSFER") &&
                             b.status !== "CANCELLED" && (
                             <button

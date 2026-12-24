@@ -282,6 +282,22 @@ export default function PanelPage() {
     await reload();
   };
 
+  const setExtensionPayment = async (bookingId: string) => {
+    if (!authUser) return;
+    const res = await fetch(`${API_URL}/bookings/${bookingId}/extension-payment`, {
+      method: "PATCH",
+      headers: authHeaders(authUser.token),
+      body: JSON.stringify({ status: "CONFIRMED" }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      show(t(locale, "extensionConfirm"));
+      await reload();
+    } else {
+      show(formatApiError(data.detail, t(locale, "extendFail")), "error");
+    }
+  };
+
   const handleSchedule = async (args: {
     bookingId: string;
     start_time: string;
@@ -1202,6 +1218,25 @@ const fleetMachines = useMemo(
                   >
                     PDF
                   </a>
+                  {(selectedBooking.extension_due_net ?? 0) > 0 && (
+                    <div className="flex flex-col items-end gap-1">
+                      <span className="text-[11px] text-zinc-400 tabular-nums">
+                        {t(locale, "extensionDue")}: {selectedBooking.extension_due_net} zł
+                        {selectedBooking.extension_status
+                          ? ` · ${selectedBooking.extension_status}`
+                          : ""}
+                      </span>
+                      {selectedBooking.extension_status === "REPORTED" && (
+                        <button
+                          type="button"
+                          onClick={() => setExtensionPayment(selectedBooking.id)}
+                          className="inline-flex items-center text-xs font-medium border border-brand/40 text-brand hover:bg-brand hover:text-black px-3 py-1.5 rounded-full transition"
+                        >
+                          {t(locale, "extensionConfirm")}
+                        </button>
+                      )}
+                    </div>
+                  )}
                   {(selectedBooking.status === "CONFIRMED" ||
                     selectedBooking.status === "IN_PROGRESS") && (
                     <div className="inline-flex items-center gap-1.5">

@@ -208,3 +208,21 @@ class HandoverProtocol(Base):
     photos_urls: Mapped[list] = mapped_column(JSONB, default=list)
     client_signature_url: Mapped[str | None] = mapped_column(String(512))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    
+class Payment(Base):
+    __tablename__ = "payments"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    booking_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("bookings.id"), nullable=False, index=True)
+    organization_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("organizations.id"))
+    payer_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)  # RENTAL | DEPOSIT | EXTENSION | DAMAGE | REFUND
+    method: Mapped[str] = mapped_column(String(16), nullable=False, default="BANK_TRANSFER")
+    amount_net: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    amount_gross: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False, default="PLN")
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="DUE")  # DUE | REPORTED | CONFIRMED
+    external_ref: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    reported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

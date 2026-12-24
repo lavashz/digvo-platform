@@ -19,14 +19,14 @@ from app.database import SessionLocal
 from app.models import (
     User, UserRole, Machine, OperatorProfile, TransportVehicle,
     OperatorQualification, Booking, BookingStatus, PaymentStatus,
-    UnavailabilityBlock, HandoverProtocol, Qualification, Organization
+    UnavailabilityBlock, HandoverProtocol, Qualification, Organization, Payment
 )
 from app.schemas import (
     BookingCreate, BookingResponse, BookingQuoteResponse, BookingStatusUpdate,
     BookingScheduleUpdate, BookingPaymentUpdate,
     HandoverCreate, BlockCreate, LoginRequest, MachineCreate, MachineUpdate, TokenResponse, RegisterRequest,
     NipLookupResponse, VendorRegisterRequest,
-    WARSAW, OrganizationUpdate
+    WARSAW, OrganizationUpdate, ExtensionPaymentUpdate
 )
 from app.auth import verify_password, create_access_token, get_current_user, hash_password
 
@@ -83,7 +83,34 @@ def _payment_fields(booking: Booking, machine: Machine | None = None) -> dict:
         "deposit_iban": iban,
         "deposit_transfer_title": f"DIGVO-{str(booking.id)[:8].upper()}",
     }
-        
+
+def _open_extension_payment(db: Session, booking_id: UUID) -> Payment | None:
+    return db.execute(
+        select(Payment)
+        .where(
+            Payment.booking_id == booking_id,
+            Payment.kind == "EXTENSION",
+            Payment.status.in_(("DUE", "REPORTED")),
+        )
+        .order_by(Payment.created_at.desc())
+        .limit(1)
+    ).scalars().first()
+
+
+def _extension_fields(db: Session, booking: Booking) -> dict:
+    pay = _open_extension_payment(db, booking.id)
+    title = f"DIGVO-EXT-{str(booking.id)[:8].upper()}"
+    if not pay:
+        return {
+            "extension_due_net": 0.0,
+            "extension_status": None,
+            "extension_transfer_title": title,
+        }
+    return {
+        "extension_due_net": float(pay.amount_net),
+        "extension_status": pay.status,
+        "extension_transfer_title": title,
+    }      
 
 app = FastAPI(
     title="Digvo API",
@@ -960,6 +987,7 @@ def list_bookings(
             "total_price_net": float(b.total_price_net),
             "status": b.status.value,
             **_payment_fields(b, machine),
+            **_extension_fields(db, b),
             "protocols": [
                 {
                     "protocol_type": p.protocol_type,
@@ -1270,6 +1298,7 @@ def update_booking_schedule(
         transport_cost = Decimal(str(distance_km * 2)) * machine.transport_rate_per_km
     total_price = (machine_cost + operator_cost + transport_cost).quantize(Decimal("0.01"))
 
+    old_total = Decimal(str(booking.total_price_net or 0))
     booking.machine_id = machine.id
     booking.start_time = payload.start_time
     booking.end_time = payload.end_time
@@ -1286,7 +1315,31 @@ def update_booking_schedule(
             status_code=409,
             detail="Konflikt terminów! Maszyna, operator lub transport są niedostępni w tym oknie.",
         )
-
+        
+    delta = (Decimal(str(booking.total_price_net)) - old_total).quantize(Decimal("0.01"))
+    if delta > Decimal("0.00"):
+        existing = _open_extension_payment(db, booking.id)
+        if existing and existing.status == "DUE":
+            existing.amount_net = (Decimal(str(existing.amount_net)) + delta).quantize(Decimal("0.01"))
+            existing.amount_gross = (existing.amount_net * Decimal("1.23")).quantize(Decimal("0.01"))
+        else:
+            db.add(
+                Payment(
+                    booking_id=booking.id,
+                    organization_id=machine.organization_id,
+                    payer_user_id=booking.client_id,
+                    kind="EXTENSION",
+                    method="BANK_TRANSFER",
+                    amount_net=delta,
+                    amount_gross=(delta * Decimal("1.23")).quantize(Decimal("0.01")),
+                    currency="PLN",
+                    status="DUE",
+                    external_ref=f"DIGVO-EXT-{str(booking.id)[:8].upper()}",
+                )
+            )
+        db.commit()
+        db.refresh(booking)
+        
     return {
         "id": str(booking.id),
         "machine_id": str(booking.machine_id),
@@ -1295,6 +1348,7 @@ def update_booking_schedule(
         "end_time": booking.end_time,
         "total_price_net": float(booking.total_price_net),
         "status": booking.status.value,
+        **_extension_fields(db, booking),
     }
 
 @app.post("/bookings/{booking_id}/handover", status_code=201)
@@ -1541,6 +1595,7 @@ def list_my_bookings(
             "total_price_net": float(b.total_price_net),
             "status": b.status.value,
             **_payment_fields(b, machine),
+            **_extension_fields(db, b),
             "protocols": [
                 {
                     "protocol_type": p.protocol_type,
@@ -1690,4 +1745,55 @@ def update_my_org(
         "tax_id": org.tax_id,
         "bank_account": org.bank_account,
         "message": "Zapisano dane organizacji.",
+    }
+    
+
+@app.patch("/bookings/{booking_id}/extension-payment")
+def update_extension_payment(
+    booking_id: UUID,
+    payload: ExtensionPaymentUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    booking = db.get(Booking, booking_id)
+    if not booking:
+        raise HTTPException(status_code=404, detail="Nie znaleziono rezerwacji.")
+    machine = db.get(Machine, booking.machine_id)
+    if not machine:
+        raise HTTPException(status_code=404, detail="Nie znaleziono maszyny.")
+
+    pay = _open_extension_payment(db, booking.id)
+    if not pay:
+        raise HTTPException(status_code=404, detail="Brak otwartej dopłaty za przedłużenie.")
+
+    new_status = (payload.status or "").strip().upper()
+    if new_status not in ("REPORTED", "CONFIRMED"):
+        raise HTTPException(status_code=400, detail="Status dopłaty: REPORTED albo CONFIRMED.")
+
+    is_client = current_user.role == UserRole.CLIENT and booking.client_id == current_user.id
+    is_staff = current_user.role in (UserRole.DISPATCHER, UserRole.ADMIN)
+
+    if is_client:
+        if new_status != "REPORTED":
+            raise HTTPException(status_code=403, detail="Klient może tylko zgłosić przelew dopłaty.")
+        if pay.status not in ("DUE", "REPORTED"):
+            raise HTTPException(status_code=409, detail="Dopłata jest już potwierdzona.")
+        pay.status = "REPORTED"
+        pay.reported_at = datetime.now(WARSAW)
+    elif is_staff:
+        _assert_machine_scope(current_user, machine)
+        pay.status = new_status
+        if new_status == "REPORTED":
+            pay.reported_at = datetime.now(WARSAW)
+        if new_status == "CONFIRMED":
+            pay.confirmed_at = datetime.now(WARSAW)
+    else:
+        raise HTTPException(status_code=403, detail="Brak uprawnień do dopłaty.")
+
+    db.commit()
+    db.refresh(pay)
+    return {
+        "id": str(booking.id),
+        **_extension_fields(db, booking),
+        **_payment_fields(booking, machine),
     }

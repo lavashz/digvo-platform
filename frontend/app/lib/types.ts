@@ -73,6 +73,9 @@ export interface Booking {
   client_name?: string | null;
   client_email?: string | null;
   client_phone?: string | null;
+  extension_due_net?: number;
+  extension_status?: string | null;
+  extension_transfer_title?: string | null;
 }
 
 export interface UnavailabilityBlock {

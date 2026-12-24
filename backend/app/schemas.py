@@ -181,3 +181,7 @@ class BookingPaymentUpdate(BaseModel):
 class OrganizationUpdate(BaseModel):
     bank_account: str | None = Field(default=None, max_length=34)
     name: str | None = Field(default=None, min_length=2, max_length=255)
+    
+
+class ExtensionPaymentUpdate(BaseModel):
+    status: str  # REPORTED | CONFIRMED
