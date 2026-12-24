@@ -298,6 +298,22 @@ export default function PanelPage() {
     }
   };
 
+  const settleDeposit = async (bookingId: string, action: "REFUND" | "HOLD") => {
+    if (!authUser) return;
+    const res = await fetch(`${API_URL}/bookings/${bookingId}/deposit-settlement`, {
+      method: "PATCH",
+      headers: authHeaders(authUser.token),
+      body: JSON.stringify({ action }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      show(action === "REFUND" ? t(locale, "depositSettleRefunded") : t(locale, "depositSettleHeld"));
+      await reload();
+    } else {
+      show(formatApiError(data.detail, "Błąd rozliczenia kaucji."), "error");
+    }
+  };
+
   const handleSchedule = async (args: {
     bookingId: string;
     start_time: string;
@@ -1236,6 +1252,34 @@ const fleetMachines = useMemo(
                         </button>
                       )}
                     </div>
+                  )}
+                  {(selectedBooking.status === "COMPLETED" ||
+                    selectedBooking.status === "CANCELLED") &&
+                    selectedBooking.payment_status === "DEPOSIT_CONFIRMED" &&
+                    !selectedBooking.deposit_settlement && (
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => settleDeposit(selectedBooking.id, "REFUND")}
+                        className="inline-flex items-center text-xs font-medium border border-emerald-500/40 text-emerald-300 hover:bg-emerald-400 hover:text-black px-2.5 py-1.5 rounded-full transition"
+                      >
+                        {t(locale, "depositRefund")}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => settleDeposit(selectedBooking.id, "HOLD")}
+                        className="inline-flex items-center text-xs font-medium border border-amber-500/40 text-amber-300 hover:bg-amber-400 hover:text-black px-2.5 py-1.5 rounded-full transition"
+                      >
+                        {t(locale, "depositHold")}
+                      </button>
+                    </div>
+                  )}
+                  {selectedBooking.deposit_settlement && (
+                    <span className="text-[11px] text-zinc-400">
+                      {selectedBooking.deposit_settlement === "HELD"
+                        ? `${t(locale, "depositSettleHeld")} ${selectedBooking.deposit_hold_net || 0} zł`
+                        : t(locale, "depositSettleRefunded")}
+                    </span>
                   )}
                   {(selectedBooking.status === "CONFIRMED" ||
                     selectedBooking.status === "IN_PROGRESS") && (

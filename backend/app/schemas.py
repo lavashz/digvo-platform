@@ -185,3 +185,8 @@ class OrganizationUpdate(BaseModel):
 
 class ExtensionPaymentUpdate(BaseModel):
     status: str  # REPORTED | CONFIRMED
+    
+
+class DepositSettlementUpdate(BaseModel):
+    action: str  # REFUND | HOLD
+    hold_amount_net: Decimal | None = None

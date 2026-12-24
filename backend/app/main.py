@@ -26,7 +26,7 @@ from app.schemas import (
     BookingScheduleUpdate, BookingPaymentUpdate,
     HandoverCreate, BlockCreate, LoginRequest, MachineCreate, MachineUpdate, TokenResponse, RegisterRequest,
     NipLookupResponse, VendorRegisterRequest,
-    WARSAW, OrganizationUpdate, ExtensionPaymentUpdate
+    WARSAW, OrganizationUpdate, ExtensionPaymentUpdate, DepositSettlementUpdate
 )
 from app.auth import verify_password, create_access_token, get_current_user, hash_password
 
@@ -111,6 +111,42 @@ def _extension_fields(db: Session, booking: Booking) -> dict:
         "extension_status": pay.status,
         "extension_transfer_title": title,
     }      
+
+
+def _settlement_payment(db: Session, booking_id: UUID) -> Payment | None:
+    rows = db.execute(
+        select(Payment)
+        .where(
+            Payment.booking_id == booking_id,
+            Payment.kind.in_(("REFUND", "DAMAGE")),
+        )
+        .order_by(Payment.created_at.desc())
+    ).scalars().all()
+    for row in rows:
+        if row.kind == "DAMAGE" or row.status == "HELD":
+            return row
+    return rows[0] if rows else None
+
+
+def _settlement_fields(db: Session, booking: Booking) -> dict:
+    pay = _settlement_payment(db, booking.id)
+    if not pay:
+        return {
+            "deposit_settlement": None,
+            "deposit_hold_net": 0.0,
+            "deposit_refund_net": 0.0,
+        }
+    if pay.kind == "DAMAGE" or pay.status == "HELD":
+        return {
+            "deposit_settlement": "HELD",
+            "deposit_hold_net": float(pay.amount_net),
+            "deposit_refund_net": 0.0,
+        }
+    return {
+        "deposit_settlement": "REFUNDED",
+        "deposit_hold_net": 0.0,
+        "deposit_refund_net": float(pay.amount_net),
+    }
 
 app = FastAPI(
     title="Digvo API",
@@ -988,6 +1024,7 @@ def list_bookings(
             "status": b.status.value,
             **_payment_fields(b, machine),
             **_extension_fields(db, b),
+            **_settlement_fields(db, b),
             "protocols": [
                 {
                     "protocol_type": p.protocol_type,
@@ -1596,6 +1633,7 @@ def list_my_bookings(
             "status": b.status.value,
             **_payment_fields(b, machine),
             **_extension_fields(db, b),
+            **_settlement_fields(db, b),
             "protocols": [
                 {
                     "protocol_type": p.protocol_type,
@@ -1796,4 +1834,104 @@ def update_extension_payment(
         "id": str(booking.id),
         **_extension_fields(db, booking),
         **_payment_fields(booking, machine),
+    }
+    
+
+@app.patch("/bookings/{booking_id}/deposit-settlement")
+def update_deposit_settlement(
+    booking_id: UUID,
+    payload: DepositSettlementUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role not in (UserRole.DISPATCHER, UserRole.ADMIN):
+        raise HTTPException(status_code=403, detail="Tylko dyspozytor rozlicza kaucję.")
+
+    booking = db.get(Booking, booking_id)
+    if not booking:
+        raise HTTPException(status_code=404, detail="Nie znaleziono rezerwacji.")
+    machine = db.get(Machine, booking.machine_id)
+    if not machine:
+        raise HTTPException(status_code=404, detail="Nie znaleziono maszyny.")
+    _assert_machine_scope(current_user, machine)
+
+    if booking.status not in (BookingStatus.COMPLETED, BookingStatus.CANCELLED):
+        raise HTTPException(
+            status_code=409,
+            detail="Zwrot lub hold kaucji dopiero po zakończeniu albo anulowaniu.",
+        )
+    if booking.payment_status != PaymentStatus.DEPOSIT_CONFIRMED:
+        raise HTTPException(status_code=409, detail="Kaucja nie była potwierdzona — brak zwrotu.")
+    if _settlement_payment(db, booking.id):
+        raise HTTPException(status_code=409, detail="Kaucja jest już rozliczona.")
+
+    action = (payload.action or "").strip().upper()
+    deposit = Decimal(str(booking.deposit_paid or machine.deposit_amount or 0)).quantize(Decimal("0.01"))
+    if deposit <= Decimal("0.00"):
+        raise HTTPException(status_code=409, detail="Brak wpłaconej kaucji do rozliczenia.")
+
+    if action == "REFUND":
+        db.add(
+            Payment(
+                booking_id=booking.id,
+                organization_id=machine.organization_id,
+                payer_user_id=booking.client_id,
+                kind="REFUND",
+                method="BANK_TRANSFER",
+                amount_net=deposit,
+                amount_gross=deposit,
+                currency="PLN",
+                status="REFUNDED",
+                external_ref=f"DIGVO-REF-{str(booking.id)[:8].upper()}",
+                confirmed_at=datetime.now(WARSAW),
+            )
+        )
+    elif action == "HOLD":
+        hold = payload.hold_amount_net
+        if hold is None:
+            hold = deposit
+        hold = Decimal(str(hold)).quantize(Decimal("0.01"))
+        if hold <= Decimal("0.00") or hold > deposit:
+            raise HTTPException(status_code=400, detail="Kwota hold musi być > 0 i nie większa niż kaucja.")
+        db.add(
+            Payment(
+                booking_id=booking.id,
+                organization_id=machine.organization_id,
+                payer_user_id=booking.client_id,
+                kind="DAMAGE",
+                method="BANK_TRANSFER",
+                amount_net=hold,
+                amount_gross=hold,
+                currency="PLN",
+                status="HELD",
+                external_ref=f"DIGVO-HOLD-{str(booking.id)[:8].upper()}",
+                confirmed_at=datetime.now(WARSAW),
+            )
+        )
+        remainder = (deposit - hold).quantize(Decimal("0.01"))
+        if remainder > Decimal("0.00"):
+            db.add(
+                Payment(
+                    booking_id=booking.id,
+                    organization_id=machine.organization_id,
+                    payer_user_id=booking.client_id,
+                    kind="REFUND",
+                    method="BANK_TRANSFER",
+                    amount_net=remainder,
+                    amount_gross=remainder,
+                    currency="PLN",
+                    status="REFUNDED",
+                    external_ref=f"DIGVO-REF-{str(booking.id)[:8].upper()}",
+                    confirmed_at=datetime.now(WARSAW),
+                )
+            )
+    else:
+        raise HTTPException(status_code=400, detail="Akcja: REFUND albo HOLD.")
+
+    db.commit()
+    db.refresh(booking)
+    return {
+        "id": str(booking.id),
+        **_payment_fields(booking, machine),
+        **_settlement_fields(db, booking),
     }

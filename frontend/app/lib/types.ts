@@ -76,6 +76,9 @@ export interface Booking {
   extension_due_net?: number;
   extension_status?: string | null;
   extension_transfer_title?: string | null;
+  deposit_settlement?: string | null;
+  deposit_hold_net?: number;
+  deposit_refund_net?: number;
 }
 
 export interface UnavailabilityBlock {

@@ -436,11 +436,18 @@ const dismissNextSteps = () => {
                                 </>
                               )}
                               <p>
-                                {b.payment_status === "DEPOSIT_CONFIRMED"
-                                  ? t(locale, "depositHintConfirmed")
-                                  : b.payment_status === "TRANSFER_REPORTED"
-                                    ? t(locale, "depositHintReported")
-                                    : t(locale, "depositHintAwaiting")}
+                                {b.deposit_settlement === "REFUNDED"
+                                  ? t(locale, "depositSettleRefunded")
+                                  : b.deposit_settlement === "HELD"
+                                    ? `${t(locale, "depositSettleHeld")} ${money(b.deposit_hold_net || 0)}`
+                                    : b.payment_status === "DEPOSIT_CONFIRMED" &&
+                                        (b.status === "COMPLETED" || b.status === "CANCELLED")
+                                      ? t(locale, "depositSettlePending")
+                                      : b.payment_status === "DEPOSIT_CONFIRMED"
+                                        ? t(locale, "depositHintConfirmed")
+                                        : b.payment_status === "TRANSFER_REPORTED"
+                                          ? t(locale, "depositHintReported")
+                                          : t(locale, "depositHintAwaiting")}
                               </p>
                             </div>
                           )}
