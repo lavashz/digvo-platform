@@ -27,10 +27,12 @@ from app.schemas import (
     BookingScheduleUpdate, BookingPaymentUpdate,
     HandoverCreate, BlockCreate, LoginRequest, MachineCreate, MachineUpdate, TokenResponse, RegisterRequest,
     NipLookupResponse, VendorRegisterRequest,
-    WARSAW, OrganizationUpdate, ExtensionPaymentUpdate, DepositSettlementUpdate, RentalPaymentUpdate
+    WARSAW, OrganizationUpdate, ExtensionPaymentUpdate, DepositSettlementUpdate, RentalPaymentUpdate, OnlinePayConfirm
 )
 from app.auth import verify_password, create_access_token, get_current_user, hash_password
-
+from datetime import timezone
+import jwt
+from app.auth import SECRET_KEY, ALGORITHM
 from app.nip_lookup import lookup_nip, normalize_nip, nip_checksum_ok
 
 
@@ -289,7 +291,47 @@ def _invoice_fields(db: Session, booking: Booking, machine: Machine | None) -> d
         "invoice_amount_net": float(inv.amount_net),
         "invoice_issuer": inv.issuer_name,
     }
-    
+
+
+def _sandbox_pay_enabled() -> bool:
+    return (os.getenv("PAY_SANDBOX") or "").strip() == "1"
+
+
+def _online_open_lines(db: Session, booking: Booking, machine: Machine) -> list[dict]:
+    lines: list[dict] = []
+    if booking.status == BookingStatus.CANCELLED:
+        return lines
+    deposit = Decimal(str(machine.deposit_amount or 0)).quantize(Decimal("0.01"))
+    if deposit > Decimal("0.00") and booking.payment_status != PaymentStatus.DEPOSIT_CONFIRMED:
+        lines.append({"kind": "DEPOSIT", "label": "Kaucja", "amount_net": float(deposit)})
+    rental = _rental_fields(db, booking)
+    if Decimal(str(rental["rental_due_net"] or 0)) > Decimal("0.00") and rental["rental_status"] != "CONFIRMED":
+        lines.append({"kind": "RENTAL", "label": "Najem", "amount_net": float(rental["rental_due_net"])})
+    extension = _extension_fields(db, booking)
+    if extension["extension_status"] in ("DUE", "REPORTED"):
+        lines.append({"kind": "EXTENSION", "label": "Dopłata", "amount_net": float(extension["extension_due_net"] or 0)})
+    return lines
+
+
+def _online_token(user_id: UUID, booking_id: UUID) -> str:
+    payload = {
+        "sub": str(user_id),
+        "bid": str(booking_id),
+        "purpose": "online_pay",
+        "exp": datetime.now(timezone.utc) + timedelta(minutes=30),
+    }
+    return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
+
+
+def _read_online_token(token: str) -> tuple[UUID, UUID]:
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=400, detail="Link płatności wygasł albo jest nieprawidłowy.")
+    if payload.get("purpose") != "online_pay":
+        raise HTTPException(status_code=400, detail="Link płatności jest nieprawidłowy.")
+    return UUID(str(payload.get("sub"))), UUID(str(payload.get("bid")))
+
 
 app = FastAPI(
     title="Digvo API",
@@ -2243,5 +2285,117 @@ def issue_booking_invoice(
 
     return {
         "id": str(booking.id),
+        **_invoice_fields(db, booking, machine),
+    }
+    
+    
+@app.get("/payments/config")
+def payments_config():
+    return {"sandbox": _sandbox_pay_enabled()}
+
+
+@app.post("/bookings/{booking_id}/online-checkout")
+def start_online_checkout(
+    booking_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if not _sandbox_pay_enabled():
+        raise HTTPException(status_code=503, detail="Płatność online nie jest jeszcze podłączona.")
+    booking = db.get(Booking, booking_id)
+    if not booking:
+        raise HTTPException(status_code=404, detail="Nie znaleziono rezerwacji.")
+    if current_user.role != UserRole.CLIENT or booking.client_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Płatność online składa klient.")
+    machine = db.get(Machine, booking.machine_id)
+    if not machine:
+        raise HTTPException(status_code=404, detail="Nie znaleziono maszyny.")
+    lines = _online_open_lines(db, booking, machine)
+    if not lines:
+        raise HTTPException(status_code=409, detail="Brak otwartych kwot do zapłaty.")
+    token = _online_token(current_user.id, booking.id)
+    frontend = (os.getenv("FRONTEND_URL") or "http://localhost:3000").rstrip("/")
+    return {
+        "checkout_url": f"{frontend}/platnosc-testowa?token={token}",
+        "lines": lines,
+    }
+
+
+@app.get("/payments/sandbox/preview")
+def sandbox_pay_preview(token: str, db: Session = Depends(get_db)):
+    if not _sandbox_pay_enabled():
+        raise HTTPException(status_code=404, detail="Płatność testowa jest wyłączona.")
+    user_id, booking_id = _read_online_token(token)
+    booking = db.get(Booking, booking_id)
+    if not booking or booking.client_id != user_id:
+        raise HTTPException(status_code=404, detail="Nie znaleziono płatności.")
+    machine = db.get(Machine, booking.machine_id)
+    if not machine:
+        raise HTTPException(status_code=404, detail="Nie znaleziono maszyny.")
+    lines = _online_open_lines(db, booking, machine)
+    total = sum(Decimal(str(line["amount_net"])) for line in lines)
+    return {
+        "booking_id": str(booking.id),
+        "machine_name": machine.name,
+        "lines": lines,
+        "amount_net": float(total.quantize(Decimal("0.01"))),
+    }
+
+
+@app.post("/payments/sandbox/confirm")
+def sandbox_pay_confirm(
+    payload: OnlinePayConfirm,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if not _sandbox_pay_enabled():
+        raise HTTPException(status_code=404, detail="Płatność testowa jest wyłączona.")
+    method = (payload.method or "").strip().upper()
+    if method not in ("CARD", "BLIK"):
+        raise HTTPException(status_code=400, detail="Metoda: CARD albo BLIK.")
+    user_id, booking_id = _read_online_token(payload.token)
+    if current_user.id != user_id:
+        raise HTTPException(status_code=403, detail="Ta płatność należy do innego konta.")
+    booking = db.get(Booking, booking_id)
+    if not booking or booking.client_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Nie znaleziono płatności.")
+    machine = db.get(Machine, booking.machine_id)
+    if not machine:
+        raise HTTPException(status_code=404, detail="Nie znaleziono maszyny.")
+
+    lines = _online_open_lines(db, booking, machine)
+    if not lines:
+        return {"id": str(booking.id), "status": "already_paid"}
+
+    now = datetime.now(WARSAW)
+    kinds = {line["kind"] for line in lines}
+    if "DEPOSIT" in kinds:
+        booking.payment_status = PaymentStatus.DEPOSIT_CONFIRMED
+        booking.deposit_paid = machine.deposit_amount
+    if "RENTAL" in kinds:
+        pay = _ensure_rental_payment(db, booking, machine)
+        pay.status = "CONFIRMED"
+        pay.method = method
+        pay.confirmed_at = now
+        if not pay.reported_at:
+            pay.reported_at = now
+    if "EXTENSION" in kinds:
+        pay = _open_extension_payment(db, booking.id)
+        if pay:
+            pay.status = "CONFIRMED"
+            pay.method = method
+            pay.confirmed_at = now
+            if not pay.reported_at:
+                pay.reported_at = now
+    if "RENTAL" in kinds or "EXTENSION" in kinds:
+        _ensure_invoice_draft(db, booking, machine)
+
+    db.commit()
+    return {
+        "id": str(booking.id),
+        "status": "paid",
+        **_payment_fields(booking, machine),
+        **_rental_fields(db, booking),
+        **_extension_fields(db, booking),
         **_invoice_fields(db, booking, machine),
     }

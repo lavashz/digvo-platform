@@ -47,10 +47,18 @@ function MyBookingsPage() {
   const [showNextSteps, setShowNextSteps] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<Booking | null>(null);
+  const [onlinePay, setOnlinePay] = useState(false);
 
 useEffect(() => {
   if (searchParams.get("fresh") === "1") setShowNextSteps(true);
 }, [searchParams]);
+
+  useEffect(() => {
+    fetch(`${API_URL}/payments/config`)
+      .then((r) => r.json())
+      .then((d) => setOnlinePay(Boolean(d?.sandbox)))
+      .catch(() => setOnlinePay(false));
+  }, []);
 
 const dismissNextSteps = () => {
   setShowNextSteps(false);
@@ -263,6 +271,20 @@ const dismissNextSteps = () => {
     } catch {
       show("Nie udało się zgłosić przelewu.", "error");
     }
+  };
+
+  const startOnlinePay = async (bookingId: string) => {
+    if (!authUser) return;
+    const res = await fetch(`${API_URL}/bookings/${bookingId}/online-checkout`, {
+      method: "POST",
+      headers: authHeaders(authUser.token),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.checkout_url) {
+      show(formatApiError(data.detail, "Nie udało się otworzyć płatności online."), "error");
+      return;
+    }
+    window.location.href = data.checkout_url;
   };
 
   const cancelBooking = async (bookingId: string) => {
@@ -641,6 +663,15 @@ const dismissNextSteps = () => {
                               className="inline-flex items-center text-xs font-medium border border-brand/40 text-brand hover:bg-brand hover:text-black px-3 py-1.5 rounded-full transition"
                             >
                               {t(locale, "payReportAll")}
+                            </button>
+                          )}
+                          {onlinePay && needsClientPay(b) && (
+                            <button
+                              type="button"
+                              onClick={() => startOnlinePay(b.id)}
+                              className="inline-flex items-center text-xs font-medium bg-brand text-black hover:bg-brand-soft px-3 py-1.5 rounded-full transition"
+                            >
+                              {t(locale, "payOnline")}
                             </button>
                           )}
                           <div className="inline-flex flex-wrap justify-end items-center gap-1.5">

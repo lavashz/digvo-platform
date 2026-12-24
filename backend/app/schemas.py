@@ -194,3 +194,8 @@ class DepositSettlementUpdate(BaseModel):
     
 class RentalPaymentUpdate(BaseModel):
     status: str  # REPORTED | CONFIRMED
+    
+    
+class OnlinePayConfirm(BaseModel):
+    token: str
+    method: str  # CARD | BLIK
