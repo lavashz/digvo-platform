@@ -1,7 +1,7 @@
 import os
 import math
 from fastapi.responses import Response
-from app.pdf_generator import generate_booking_pdf
+from app.pdf_generator import generate_booking_pdf, generate_invoice_pdf
 from app.mailer import (
     send_booking_confirmation,
     send_booking_status_notice,
@@ -1717,6 +1717,39 @@ def download_booking_pdf(booking_id: UUID, db: Session = Depends(get_db)):
         headers={"Content-Disposition": f"inline; filename=digvo_protokol_{str(booking.id)[:8]}.pdf"}
     )
 
+
+@app.get("/bookings/{booking_id}/invoice-pdf")
+def download_invoice_pdf(booking_id: UUID, db: Session = Depends(get_db)):
+    booking = db.get(Booking, booking_id)
+    if not booking:
+        raise HTTPException(status_code=404, detail="Nie znaleziono rezerwacji.")
+    machine = db.get(Machine, booking.machine_id)
+    inv = _ensure_invoice_draft(db, booking, machine)
+    if not inv:
+        raise HTTPException(status_code=404, detail="Brak szkicu FV — najem nie jest potwierdzony.")
+    db.commit()
+
+    client = db.get(User, booking.client_id)
+    client_org = db.get(Organization, client.organization_id) if client and client.organization_id else None
+    pdf_bytes = generate_invoice_pdf(
+        number=inv.number,
+        status=inv.status,
+        amount_net=inv.amount_net,
+        amount_gross=inv.amount_gross,
+        issuer_name=inv.issuer_name,
+        issuer_tax_id=inv.issuer_tax_id,
+        buyer_name=client_org.name if client_org else (client.full_name if client else None),
+        buyer_tax_id=client_org.tax_id if client_org else None,
+        machine_name=machine.name if machine else None,
+        booking_id=str(booking.id),
+    )
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"inline; filename={inv.number}.pdf"},
+    )
+    
+    
 @app.delete("/blocks/{block_id}")
 def delete_block(
     block_id: UUID,

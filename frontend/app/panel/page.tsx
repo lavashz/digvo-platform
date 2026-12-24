@@ -1345,6 +1345,16 @@ const fleetMachines = useMemo(
                   >
                     PDF
                   </a>
+                  {selectedBooking.invoice_number && (
+                    <a
+                      href={`${API_URL}/bookings/${selectedBooking.id}/invoice-pdf`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center text-xs font-medium border border-white/15 text-zinc-200 hover:bg-white hover:text-black px-2.5 py-1.5 rounded-full transition"
+                    >
+                      {t(locale, "invoicePdf")}
+                    </a>
+                  )}
 
                   {selectedBooking.invoice_status === "DRAFT" && (
                     <button

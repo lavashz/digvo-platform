@@ -126,3 +126,64 @@ def generate_booking_pdf(
     pdf.cell(0, 5, "Podpis Najemcy (Kierownika Budowy)", new_x="LMARGIN", new_y="NEXT")
 
     return bytes(pdf.output())
+
+
+def generate_invoice_pdf(
+    *,
+    number: str,
+    status: str,
+    amount_net,
+    amount_gross,
+    issuer_name: str | None,
+    issuer_tax_id: str | None,
+    buyer_name: str | None,
+    buyer_tax_id: str | None,
+    machine_name: str | None,
+    booking_id: str,
+) -> bytes:
+    pdf = FPDF()
+    pdf.add_page()
+    pdf.set_auto_page_break(auto=True, margin=15)
+
+    pdf.set_font("Helvetica", "B", 16)
+    title = "DIGVO - SZKIC FV" if status != "ISSUED" else "DIGVO - FV"
+    pdf.cell(0, 10, title, new_x="LMARGIN", new_y="NEXT")
+
+    pdf.set_font("Helvetica", "", 10)
+    pdf.set_text_color(100, 100, 100)
+    pdf.cell(0, 6, f"Numer: {number}  |  Status: {status}", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 6, f"Rezerwacja: {booking_id[:8]}", new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(4)
+
+    pdf.set_text_color(0, 0, 0)
+    pdf.set_font("Helvetica", "B", 12)
+    pdf.cell(0, 8, "1. STRONY", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", "", 10)
+    seller = issuer_name or "Wypozyczalnia"
+    if issuer_tax_id:
+        seller += f" (NIP: {issuer_tax_id})"
+    pdf.cell(0, 6, clean_pl(f"Wystawca: {seller}"), new_x="LMARGIN", new_y="NEXT")
+    buyer = buyer_name or "Najemca"
+    if buyer_tax_id:
+        buyer += f" (NIP: {buyer_tax_id})"
+    pdf.cell(0, 6, clean_pl(f"Nabywca: {buyer}"), new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(4)
+
+    pdf.set_font("Helvetica", "B", 12)
+    pdf.cell(0, 8, "2. POZYCJA", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", "", 10)
+    pdf.cell(0, 6, clean_pl(f"Najem: {machine_name or '-'}"), new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 6, f"Kwota netto: {amount_net} PLN", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 6, f"Kwota brutto (23%): {amount_gross} PLN", new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(6)
+
+    pdf.set_font("Helvetica", "", 9)
+    pdf.multi_cell(
+        0,
+        5,
+        clean_pl(
+            "To jest dokument Digvo. Wystawca to wypozyczalnia, nie platforma. "
+            "To nie jest faktura KSeF i nie zostala wyslana do urzedu."
+        ),
+    )
+    return bytes(pdf.output())
