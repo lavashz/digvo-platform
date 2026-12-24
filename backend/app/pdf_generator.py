@@ -146,7 +146,12 @@ def generate_invoice_pdf(
     pdf.set_auto_page_break(auto=True, margin=15)
 
     pdf.set_font("Helvetica", "B", 16)
-    title = "DIGVO - SZKIC FV" if status != "ISSUED" else "DIGVO - FV"
+    if status == "ISSUED":
+        title = "DIGVO - FV"
+    elif status == "CORRECTED":
+        title = "DIGVO - KOREKTA FV"
+    else:
+        title = "DIGVO - SZKIC FV"
     pdf.cell(0, 10, title, new_x="LMARGIN", new_y="NEXT")
 
     pdf.set_font("Helvetica", "", 10)

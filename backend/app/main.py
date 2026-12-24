@@ -6,6 +6,7 @@ from app.mailer import (
     send_booking_confirmation,
     send_booking_status_notice,
     send_payment_notice,
+    send_invoice_notice,
 )
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -247,9 +248,14 @@ def _ensure_invoice_draft(db: Session, booking: Booking, machine: Machine | None
     org = db.get(Organization, machine.organization_id) if machine and machine.organization_id else None
     inv = _invoice_for_booking(db, booking.id)
     if inv:
+        gross = (amount * Decimal("1.23")).quantize(Decimal("0.01"))
         if inv.status == "DRAFT":
             inv.amount_net = amount
-            inv.amount_gross = (amount * Decimal("1.23")).quantize(Decimal("0.01"))
+            inv.amount_gross = gross
+        elif inv.status in ("ISSUED", "CORRECTED") and Decimal(str(inv.amount_net)) != amount:
+            inv.amount_net = amount
+            inv.amount_gross = gross
+            inv.status = "CORRECTED"
         return inv
     inv = Invoice(
         booking_id=booking.id,
@@ -2204,10 +2210,37 @@ def issue_booking_invoice(
         raise HTTPException(status_code=409, detail="Najem nie jest potwierdzony — brak szkicu FV.")
     if inv.status == "ISSUED":
         raise HTTPException(status_code=409, detail="FV jest już oznaczona jako wystawiona.")
+    if inv.status not in ("DRAFT", "CORRECTED"):
+        raise HTTPException(status_code=409, detail="FV można oznaczyć tylko ze szkicu albo korekty.")
     inv.status = "ISSUED"
     inv.issued_at = datetime.now(WARSAW)
     db.commit()
     db.refresh(inv)
+
+    client = db.get(User, booking.client_id)
+    if client and client.email:
+        client_org = db.get(Organization, client.organization_id) if client.organization_id else None
+        pdf_bytes = generate_invoice_pdf(
+            number=inv.number,
+            status=inv.status,
+            amount_net=inv.amount_net,
+            amount_gross=inv.amount_gross,
+            issuer_name=inv.issuer_name,
+            issuer_tax_id=inv.issuer_tax_id,
+            buyer_name=client_org.name if client_org else client.full_name,
+            buyer_tax_id=client_org.tax_id if client_org else None,
+            machine_name=machine.name,
+            booking_id=str(booking.id),
+        )
+        send_invoice_notice(
+            to_email=client.email,
+            booking_id=str(booking.id),
+            machine_name=machine.name,
+            invoice_number=inv.number,
+            amount_net=str(inv.amount_net),
+            pdf_bytes=pdf_bytes,
+        )
+
     return {
         "id": str(booking.id),
         **_invoice_fields(db, booking, machine),

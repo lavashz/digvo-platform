@@ -611,7 +611,9 @@ const dismissNextSteps = () => {
                                   <p>
                                     {b.invoice_status === "ISSUED"
                                       ? t(locale, "invoiceIssued")
-                                      : t(locale, "invoiceDraft")}
+                                      : b.invoice_status === "CORRECTED"
+                                        ? t(locale, "invoiceCorrected")
+                                        : t(locale, "invoiceDraft")}
                                     {": "}
                                     <span className="text-zinc-200">{b.invoice_number}</span>
                                     {" · "}

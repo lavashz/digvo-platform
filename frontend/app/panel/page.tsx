@@ -1317,7 +1317,9 @@ const fleetMachines = useMemo(
                    <p className="mt-1 text-xs text-zinc-400">
                      {selectedBooking.invoice_status === "ISSUED"
                        ? t(locale, "invoiceIssued")
-                       : t(locale, "invoiceDraft")}
+                       : selectedBooking.invoice_status === "CORRECTED"
+                         ? t(locale, "invoiceCorrected")
+                         : t(locale, "invoiceDraft")}
                      {": "}
                      {selectedBooking.invoice_number}
                      {" · "}
@@ -1356,7 +1358,8 @@ const fleetMachines = useMemo(
                     </a>
                   )}
 
-                  {selectedBooking.invoice_status === "DRAFT" && (
+                  {(selectedBooking.invoice_status === "DRAFT" ||
+                    selectedBooking.invoice_status === "CORRECTED") && (
                     <button
                       type="button"
                       onClick={() => issueInvoice(selectedBooking.id)}

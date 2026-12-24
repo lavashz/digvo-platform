@@ -173,3 +173,31 @@ def send_payment_notice(
         body = f"Maszyna: {machine_name}\nStatus płatności: {payment_status}\n"
 
     return send_email(to_email=to_email, subject=subject, body=body)
+
+
+def send_invoice_notice(
+    *,
+    to_email: str,
+    booking_id: str,
+    machine_name: str,
+    invoice_number: str,
+    amount_net: str,
+    pdf_bytes: bytes | None = None,
+) -> bool:
+    subject = f"Digvo — FV {invoice_number}"
+    body = (
+        f"Wypożyczalnia oznaczyła dokument FV jako wystawiony.\n\n"
+        f"Numer: {invoice_number}\n"
+        f"Maszyna: {machine_name}\n"
+        f"Rezerwacja: {booking_id[:8]}\n"
+        f"Kwota netto: {amount_net} PLN\n\n"
+        f"To dokument Digvo. Wystawcą jest wypożyczalnia, nie platforma. "
+        f"To nie jest faktura KSeF.\n"
+    )
+    return send_email(
+        to_email=to_email,
+        subject=subject,
+        body=body,
+        pdf_bytes=pdf_bytes,
+        pdf_filename=f"{invoice_number}.pdf",
+    )
