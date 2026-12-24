@@ -27,13 +27,14 @@ from app.schemas import (
     BookingScheduleUpdate, BookingPaymentUpdate,
     HandoverCreate, BlockCreate, LoginRequest, MachineCreate, MachineUpdate, TokenResponse, RegisterRequest,
     NipLookupResponse, VendorRegisterRequest,
-    WARSAW, OrganizationUpdate, ExtensionPaymentUpdate, DepositSettlementUpdate, RentalPaymentUpdate, OnlinePayConfirm
+    WARSAW, OrganizationUpdate, ExtensionPaymentUpdate, DepositSettlementUpdate, RentalPaymentUpdate, OnlinePayConfirm, StripePayConfirm
 )
 from app.auth import verify_password, create_access_token, get_current_user, hash_password
 from datetime import timezone
 import jwt
 from app.auth import SECRET_KEY, ALGORITHM
 from app.nip_lookup import lookup_nip, normalize_nip, nip_checksum_ok
+from stripe import StripeClient
 
 
 def _token_response(user: User) -> TokenResponse:
@@ -296,6 +297,47 @@ def _invoice_fields(db: Session, booking: Booking, machine: Machine | None) -> d
 def _sandbox_pay_enabled() -> bool:
     return (os.getenv("PAY_SANDBOX") or "").strip() == "1"
 
+
+def _stripe_enabled() -> bool:
+    return bool((os.getenv("STRIPE_SECRET_KEY") or "").strip())
+
+
+def _stripe_client() -> StripeClient:
+    return StripeClient((os.getenv("STRIPE_SECRET_KEY") or "").strip())
+
+
+def _lines_grosze(lines: list[dict]) -> int:
+    total = sum(Decimal(str(line["amount_net"])) for line in lines)
+    return int((total * Decimal("100")).quantize(Decimal("1")))
+
+
+def _apply_online_payment(db: Session, booking: Booking, machine: Machine, method: str) -> None:
+    lines = _online_open_lines(db, booking, machine)
+    if not lines:
+        return
+    now = datetime.now(WARSAW)
+    kinds = {line["kind"] for line in lines}
+    if "DEPOSIT" in kinds:
+        booking.payment_status = PaymentStatus.DEPOSIT_CONFIRMED
+        booking.deposit_paid = machine.deposit_amount
+    if "RENTAL" in kinds:
+        pay = _ensure_rental_payment(db, booking, machine)
+        pay.status = "CONFIRMED"
+        pay.method = method
+        pay.confirmed_at = now
+        if not pay.reported_at:
+            pay.reported_at = now
+    if "EXTENSION" in kinds:
+        pay = _open_extension_payment(db, booking.id)
+        if pay:
+            pay.status = "CONFIRMED"
+            pay.method = method
+            pay.confirmed_at = now
+            if not pay.reported_at:
+                pay.reported_at = now
+    if "RENTAL" in kinds or "EXTENSION" in kinds:
+        _ensure_invoice_draft(db, booking, machine)
+        
 
 def _online_open_lines(db: Session, booking: Booking, machine: Machine) -> list[dict]:
     lines: list[dict] = []
@@ -2291,7 +2333,8 @@ def issue_booking_invoice(
     
 @app.get("/payments/config")
 def payments_config():
-    return {"sandbox": _sandbox_pay_enabled()}
+    stripe_on = _stripe_enabled()
+    return {"sandbox": _sandbox_pay_enabled() and not stripe_on, "stripe": stripe_on}
 
 
 @app.post("/bookings/{booking_id}/online-checkout")
@@ -2300,8 +2343,6 @@ def start_online_checkout(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    if not _sandbox_pay_enabled():
-        raise HTTPException(status_code=503, detail="Płatność online nie jest jeszcze podłączona.")
     booking = db.get(Booking, booking_id)
     if not booking:
         raise HTTPException(status_code=404, detail="Nie znaleziono rezerwacji.")
@@ -2313,8 +2354,41 @@ def start_online_checkout(
     lines = _online_open_lines(db, booking, machine)
     if not lines:
         raise HTTPException(status_code=409, detail="Brak otwartych kwot do zapłaty.")
-    token = _online_token(current_user.id, booking.id)
     frontend = (os.getenv("FRONTEND_URL") or "http://localhost:3000").rstrip("/")
+
+    if _stripe_enabled():
+        try:
+            session = _stripe_client().v1.checkout.sessions.create(
+                params={
+                    "mode": "payment",
+                    "locale": "pl",
+                    "client_reference_id": str(booking.id),
+                    "customer_email": current_user.email,
+                    "success_url": f"{frontend}/platnosc-stripe?session_id={{CHECKOUT_SESSION_ID}}",
+                    "cancel_url": f"{frontend}/moje-rezerwacje",
+                    "metadata": {
+                        "booking_id": str(booking.id),
+                        "user_id": str(current_user.id),
+                        "amount_grosze": str(_lines_grosze(lines)),
+                    },
+                    "line_items": [
+                        {
+                            "quantity": 1,
+                            "price_data": {
+                                "currency": "pln",
+                                "unit_amount": int((Decimal(str(line["amount_net"])) * Decimal("100")).quantize(Decimal("1"))),
+                                "product_data": {"name": f"{line['label']} · {machine.name}"},
+                            },
+                        }
+                        for line in lines
+                    ],
+                }
+            )
+        except Exception:
+            raise HTTPException(status_code=502, detail="Stripe nie utworzył płatności.")
+        return {"checkout_url": session.url, "lines": lines}
+
+    token = _online_token(current_user.id, booking.id)
     return {
         "checkout_url": f"{frontend}/platnosc-testowa?token={token}",
         "lines": lines,
@@ -2390,6 +2464,52 @@ def sandbox_pay_confirm(
     if "RENTAL" in kinds or "EXTENSION" in kinds:
         _ensure_invoice_draft(db, booking, machine)
 
+    db.commit()
+    return {
+        "id": str(booking.id),
+        "status": "paid",
+        **_payment_fields(booking, machine),
+        **_rental_fields(db, booking),
+        **_extension_fields(db, booking),
+        **_invoice_fields(db, booking, machine),
+    }
+    
+
+@app.post("/payments/stripe/confirm")
+def stripe_pay_confirm(
+    payload: StripePayConfirm,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if not _stripe_enabled():
+        raise HTTPException(status_code=404, detail="Stripe nie jest podłączony.")
+    session_id = (payload.session_id or "").strip()
+    if not session_id.startswith("cs_"):
+        raise HTTPException(status_code=400, detail="Brak sesji Stripe.")
+    try:
+        session = _stripe_client().v1.checkout.sessions.retrieve(session_id)
+    except Exception:
+        raise HTTPException(status_code=502, detail="Nie udało się sprawdzić płatności Stripe.")
+
+    meta = session.metadata.to_dict() if session.metadata else {}
+    if str(meta.get("user_id") or "") != str(current_user.id):
+        raise HTTPException(status_code=403, detail="Ta płatność należy do innego konta.")
+    booking = db.get(Booking, UUID(str(meta.get("booking_id"))))
+    if not booking or booking.client_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Nie znaleziono płatności.")
+    machine = db.get(Machine, booking.machine_id)
+    if not machine:
+        raise HTTPException(status_code=404, detail="Nie znaleziono maszyny.")
+
+    lines = _online_open_lines(db, booking, machine)
+    if not lines:
+        return {"id": str(booking.id), "status": "already_paid"}
+    if session.payment_status != "paid":
+        raise HTTPException(status_code=409, detail="Stripe nie potwierdził jeszcze płatności.")
+    if int(session.amount_total or 0) != _lines_grosze(lines):
+        raise HTTPException(status_code=409, detail="Kwota Stripe nie zgadza się z otwartą płatnością.")
+
+    _apply_online_payment(db, booking, machine, "CARD")
     db.commit()
     return {
         "id": str(booking.id),

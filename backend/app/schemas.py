@@ -199,3 +199,7 @@ class RentalPaymentUpdate(BaseModel):
 class OnlinePayConfirm(BaseModel):
     token: str
     method: str  # CARD | BLIK
+    
+
+class StripePayConfirm(BaseModel):
+    session_id: str

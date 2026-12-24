@@ -56,7 +56,7 @@ useEffect(() => {
   useEffect(() => {
     fetch(`${API_URL}/payments/config`)
       .then((r) => r.json())
-      .then((d) => setOnlinePay(Boolean(d?.sandbox)))
+      .then((d) => setOnlinePay(Boolean(d?.sandbox) || Boolean(d?.stripe)))
       .catch(() => setOnlinePay(false));
   }, []);
 
