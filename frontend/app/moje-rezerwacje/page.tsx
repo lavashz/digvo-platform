@@ -471,7 +471,8 @@ const dismissNextSteps = () => {
                               state === "due" ||
                               state === "wait" ||
                               (b.deposit_required ?? 0) > 0 ||
-                              (b.rental_due_net ?? 0) > 0;
+                              (b.rental_due_net ?? 0) > 0 ||
+                              !!b.invoice_number;
                             if (!showPayInfo) return null;
                             return (
                               <div className="mt-1 w-full max-w-[16rem] rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3 text-[11px] text-zinc-400 space-y-2">
@@ -606,7 +607,19 @@ const dismissNextSteps = () => {
                                     )}
                                   </p>
                                 )}
-
+                                {b.invoice_number && (
+                                  <p>
+                                    {b.invoice_status === "ISSUED"
+                                      ? t(locale, "invoiceIssued")
+                                      : t(locale, "invoiceDraft")}
+                                    {": "}
+                                    <span className="text-zinc-200">{b.invoice_number}</span>
+                                    {" · "}
+                                    <span className="tabular-nums text-zinc-200">
+                                      {money(b.invoice_amount_net || 0)}
+                                    </span>
+                                  </p>
+                                )}
                                 {(b.status === "COMPLETED" || b.status === "CANCELLED") &&
                                   b.payment_status === "DEPOSIT_CONFIRMED" &&
                                   !b.deposit_settlement && (

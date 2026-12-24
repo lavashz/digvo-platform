@@ -322,6 +322,21 @@ export default function PanelPage() {
     }
   };
 
+  const issueInvoice = async (bookingId: string) => {
+    if (!authUser) return;
+    const res = await fetch(`${API_URL}/bookings/${bookingId}/invoice-issue`, {
+      method: "PATCH",
+      headers: authHeaders(authUser.token),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      show(t(locale, "invoiceIssued"));
+      await reload();
+    } else {
+      show(formatApiError(data.detail, "Błąd FV."), "error");
+    }
+  };
+
   const setRentalPayment = async (bookingId: string) => {
     if (!authUser) return;
     const res = await fetch(`${API_URL}/bookings/${bookingId}/rental-payment`, {
@@ -1298,6 +1313,17 @@ const fleetMachines = useMemo(
                      ? ` · ${t(locale, "extensionDue")}: ${selectedBooking.extension_due_net} zł`
                      : ""}
                  </p>
+                 {selectedBooking.invoice_number && (
+                   <p className="mt-1 text-xs text-zinc-400">
+                     {selectedBooking.invoice_status === "ISSUED"
+                       ? t(locale, "invoiceIssued")
+                       : t(locale, "invoiceDraft")}
+                     {": "}
+                     {selectedBooking.invoice_number}
+                     {" · "}
+                     {selectedBooking.invoice_amount_net ?? 0} zł
+                   </p>
+                 )}
                 </div>
                 <div className="flex flex-wrap gap-2">
 
@@ -1319,7 +1345,16 @@ const fleetMachines = useMemo(
                   >
                     PDF
                   </a>
-                  
+
+                  {selectedBooking.invoice_status === "DRAFT" && (
+                    <button
+                      type="button"
+                      onClick={() => issueInvoice(selectedBooking.id)}
+                      className="inline-flex items-center text-xs font-medium border border-white/15 text-zinc-200 hover:bg-white hover:text-black px-2.5 py-1.5 rounded-full transition"
+                    >
+                      {t(locale, "invoiceIssue")}
+                    </button>
+                  )}
                   {(selectedBooking.status === "COMPLETED" ||
                     selectedBooking.status === "CANCELLED") &&
                     selectedBooking.payment_status === "DEPOSIT_CONFIRMED" &&

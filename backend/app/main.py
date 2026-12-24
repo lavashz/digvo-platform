@@ -19,7 +19,7 @@ from app.database import SessionLocal
 from app.models import (
     User, UserRole, Machine, OperatorProfile, TransportVehicle,
     OperatorQualification, Booking, BookingStatus, PaymentStatus,
-    UnavailabilityBlock, HandoverProtocol, Qualification, Organization, Payment
+    UnavailabilityBlock, HandoverProtocol, Qualification, Organization, Payment, Invoice
 )
 from app.schemas import (
     BookingCreate, BookingResponse, BookingQuoteResponse, BookingStatusUpdate,
@@ -215,6 +215,75 @@ def _ensure_rental_payment(db: Session, booking: Booking, machine: Machine) -> P
     db.add(pay)
     db.flush()
     return pay
+
+
+def _invoice_for_booking(db: Session, booking_id: UUID) -> Invoice | None:
+    return db.execute(
+        select(Invoice).where(Invoice.booking_id == booking_id)
+    ).scalars().first()
+
+
+def _confirmed_billable_net(db: Session, booking_id: UUID) -> Decimal:
+    rows = db.execute(
+        select(Payment).where(
+            Payment.booking_id == booking_id,
+            Payment.kind.in_(("RENTAL", "EXTENSION")),
+            Payment.status == "CONFIRMED",
+        )
+    ).scalars().all()
+    total = Decimal("0.00")
+    for row in rows:
+        total += Decimal(str(row.amount_net or 0))
+    return total.quantize(Decimal("0.01"))
+
+
+def _ensure_invoice_draft(db: Session, booking: Booking, machine: Machine | None) -> Invoice | None:
+    rental = _rental_payment(db, booking.id)
+    if not rental or rental.status != "CONFIRMED":
+        return _invoice_for_booking(db, booking.id)
+    amount = _confirmed_billable_net(db, booking.id)
+    if amount <= Decimal("0.00"):
+        return _invoice_for_booking(db, booking.id)
+    org = db.get(Organization, machine.organization_id) if machine and machine.organization_id else None
+    inv = _invoice_for_booking(db, booking.id)
+    if inv:
+        if inv.status == "DRAFT":
+            inv.amount_net = amount
+            inv.amount_gross = (amount * Decimal("1.23")).quantize(Decimal("0.01"))
+        return inv
+    inv = Invoice(
+        booking_id=booking.id,
+        organization_id=machine.organization_id if machine else None,
+        client_id=booking.client_id,
+        number=f"DIGVO-FV-{str(booking.id)[:8].upper()}",
+        status="DRAFT",
+        amount_net=amount,
+        amount_gross=(amount * Decimal("1.23")).quantize(Decimal("0.01")),
+        currency="PLN",
+        issuer_name=org.name if org else None,
+        issuer_tax_id=org.tax_id if org else None,
+    )
+    db.add(inv)
+    db.flush()
+    return inv
+
+
+def _invoice_fields(db: Session, booking: Booking, machine: Machine | None) -> dict:
+    inv = _ensure_invoice_draft(db, booking, machine)
+    if not inv:
+        return {
+            "invoice_number": None,
+            "invoice_status": None,
+            "invoice_amount_net": 0,
+            "invoice_issuer": None,
+        }
+    return {
+        "invoice_number": inv.number,
+        "invoice_status": inv.status,
+        "invoice_amount_net": float(inv.amount_net),
+        "invoice_issuer": inv.issuer_name,
+    }
+    
 
 app = FastAPI(
     title="Digvo API",
@@ -1109,6 +1178,7 @@ def list_bookings(
             **_extension_fields(db, b),
             **_settlement_fields(db, b),
             **_rental_fields(db, b),
+            **_invoice_fields(db, b, machine),
             "protocols": [
                 {
                     "protocol_type": p.protocol_type,
@@ -1118,6 +1188,7 @@ def list_bookings(
                 for p in protocols
             ],
         })
+    db.commit()
     return result
 
 
@@ -1719,6 +1790,7 @@ def list_my_bookings(
             **_extension_fields(db, b),
             **_settlement_fields(db, b),
             **_rental_fields(db, b),
+            **_invoice_fields(db, b, machine),
             "protocols": [
                 {
                     "protocol_type": p.protocol_type,
@@ -1728,6 +1800,7 @@ def list_my_bookings(
                 for p in protocols
             ],
         })
+    db.commit()
     return result
 
 @app.post("/machines")
@@ -1912,7 +1985,9 @@ def update_extension_payment(
             pay.confirmed_at = datetime.now(WARSAW)
     else:
         raise HTTPException(status_code=403, detail="Brak uprawnień do dopłaty.")
-
+    if new_status == "CONFIRMED":
+        _ensure_invoice_draft(db, booking, machine)
+        
     db.commit()
     db.refresh(pay)
     return {
@@ -2063,11 +2138,44 @@ def update_rental_payment(
             pay.confirmed_at = datetime.now(WARSAW)
     else:
         raise HTTPException(status_code=403, detail="Brak uprawnień do opłaty najmu.")
-
+    if new_status == "CONFIRMED":
+        _ensure_invoice_draft(db, booking, machine)
+        
     db.commit()
     db.refresh(pay)
     return {
         "id": str(booking.id),
         **_rental_fields(db, booking),
         **_payment_fields(booking, machine),
+    }
+
+
+@app.patch("/bookings/{booking_id}/invoice-issue")
+def issue_booking_invoice(
+    booking_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    booking = db.get(Booking, booking_id)
+    if not booking:
+        raise HTTPException(status_code=404, detail="Nie znaleziono rezerwacji.")
+    machine = db.get(Machine, booking.machine_id)
+    if not machine:
+        raise HTTPException(status_code=404, detail="Nie znaleziono maszyny.")
+    if current_user.role not in (UserRole.DISPATCHER, UserRole.ADMIN):
+        raise HTTPException(status_code=403, detail="FV oznacza wypożyczalnia.")
+    _assert_machine_scope(current_user, machine)
+
+    inv = _ensure_invoice_draft(db, booking, machine)
+    if not inv:
+        raise HTTPException(status_code=409, detail="Najem nie jest potwierdzony — brak szkicu FV.")
+    if inv.status == "ISSUED":
+        raise HTTPException(status_code=409, detail="FV jest już oznaczona jako wystawiona.")
+    inv.status = "ISSUED"
+    inv.issued_at = datetime.now(WARSAW)
+    db.commit()
+    db.refresh(inv)
+    return {
+        "id": str(booking.id),
+        **_invoice_fields(db, booking, machine),
     }

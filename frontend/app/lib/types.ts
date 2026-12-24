@@ -82,6 +82,10 @@ export interface Booking {
   rental_due_net?: number;
   rental_status?: string | null;
   rental_transfer_title?: string | null;
+  invoice_number?: string | null;
+  invoice_status?: string | null;
+  invoice_amount_net?: number;
+  invoice_issuer?: string | null;
 }
 
 export interface UnavailabilityBlock {
