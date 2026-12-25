@@ -91,6 +91,11 @@ export const DEMO_ACCOUNTS = [
 export function statusMeta(status: string, locale: "pl" | "en" = "pl") {
   const en = locale === "en";
   switch (status) {
+    case "PENDING":
+      return {
+        label: en ? "Awaiting approval" : "Czeka na akceptację",
+        cls: "bg-white/[0.06] text-zinc-300 border border-white/[0.08]",
+      };
     case "CONFIRMED":
       return {
         label: en ? "Confirmed" : "Potwierdzone",

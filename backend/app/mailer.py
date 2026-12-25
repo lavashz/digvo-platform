@@ -78,14 +78,14 @@ def send_booking_confirmation(
     total_net: str,
     pdf_bytes: bytes,
 ) -> bool:
-    subject = f"Digvo — potwierdzenie rezerwacji {booking_id[:8]}"
+    subject = f"Digvo — zgłoszenie rezerwacji {booking_id[:8]}"
     body = (
-        f"Dziękujemy za rezerwację w Digvo.\n\n"
+        f"Dziękujemy za zgłoszenie rezerwacji w Digvo.\n\n"
         f"Maszyna: {machine_name}\n"
         f"Termin: {start_time} → {end_time}\n"
         f"Kwota netto: {total_net} zł\n"
-        f"Status: potwierdzona\n"
-        f"Kaucja: oczekuje na przelew (status w Moich rezerwacjach).\n\n"
+        f"Status: oczekuje na akceptację wypożyczalni\n"
+        f"Płatność będzie możliwa po akceptacji. Status widać w Moich rezerwacjach.\n\n"
         f"Umowa PDF w załączniku.\n"
     )
     cc_raw = (os.getenv("MAIL_DISPATCHER") or "").strip()

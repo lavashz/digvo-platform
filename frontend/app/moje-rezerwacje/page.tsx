@@ -201,7 +201,7 @@ const dismissNextSteps = () => {
   };
 
   const needsClientPay = (b: Booking) =>
-    b.status !== "CANCELLED" &&
+    (b.status === "CONFIRMED" || b.status === "IN_PROGRESS" || b.status === "COMPLETED") &&
     ((!b.payment_status || b.payment_status === "AWAITING_TRANSFER") ||
       ((b.rental_due_net ?? 0) > 0 &&
         b.rental_status !== "REPORTED" &&
@@ -212,6 +212,7 @@ const dismissNextSteps = () => {
     if (b.deposit_settlement === "REFUNDED") return "done";
     if (b.deposit_settlement === "HELD") return "held";
     if (b.status === "CANCELLED" && b.payment_status !== "DEPOSIT_CONFIRMED") return "cancelled";
+    if (b.status === "PENDING") return "pending";
     if (needsClientPay(b)) return "due";
     if (
       b.payment_status === "TRANSFER_REPORTED" ||
@@ -490,6 +491,7 @@ const dismissNextSteps = () => {
                                                     {(() => {
                             const state = payCardState(b);
                             const showPayInfo =
+                              state === "pending" ||
                               state === "due" ||
                               state === "wait" ||
                               (b.deposit_required ?? 0) > 0 ||
@@ -499,7 +501,9 @@ const dismissNextSteps = () => {
                             return (
                               <div className="mt-1 w-full max-w-[16rem] rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3 text-[11px] text-zinc-400 space-y-2">
                                 <p className="text-xs font-medium text-white">
-                                  {state === "due"
+                                  {state === "pending"
+                                    ? t(locale, "payCardPending")
+                                    : state === "due"
                                     ? t(locale, "payCardDue")
                                     : state === "wait"
                                       ? t(locale, "payCardWait")
@@ -511,7 +515,7 @@ const dismissNextSteps = () => {
                                             ? t(locale, "depositSettleRefunded")
                                             : t(locale, "payCardDone")}
                                 </p>
-                                {(state === "due" || state === "wait") && (
+                                {state === "pending" ? null : (
                                   <>
                                     {b.deposit_payee && (
                                       <p>
@@ -546,7 +550,8 @@ const dismissNextSteps = () => {
                                       : b.payment_status === "TRANSFER_REPORTED"
                                         ? t(locale, "payLineWait")
                                         : t(locale, "payLineOpen")}
-                                    {b.deposit_transfer_title &&
+                                    {b.status !== "PENDING" &&
+                                      b.deposit_transfer_title &&
                                       b.payment_status !== "DEPOSIT_CONFIRMED" && (
                                         <>
                                           {" · "}
@@ -579,7 +584,8 @@ const dismissNextSteps = () => {
                                       : b.rental_status === "REPORTED"
                                         ? t(locale, "payLineWait")
                                         : t(locale, "payLineOpen")}
-                                    {b.rental_transfer_title &&
+                                    {b.status !== "PENDING" &&
+                                      b.rental_transfer_title &&
                                       b.rental_status !== "CONFIRMED" && (
                                         <>
                                           {" · "}
@@ -704,7 +710,7 @@ const dismissNextSteps = () => {
                               </>
                             )}
 
-                            {b.status === "CONFIRMED" && (
+                            {(b.status === "CONFIRMED" || b.status === "PENDING") && (
                               <button
                                 type="button"
                                 onClick={() => setCancelTarget(b)}

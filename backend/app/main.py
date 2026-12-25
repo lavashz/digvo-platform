@@ -341,7 +341,7 @@ def _apply_online_payment(db: Session, booking: Booking, machine: Machine, metho
 
 def _online_open_lines(db: Session, booking: Booking, machine: Machine) -> list[dict]:
     lines: list[dict] = []
-    if booking.status == BookingStatus.CANCELLED:
+    if booking.status in (BookingStatus.CANCELLED, BookingStatus.PENDING):
         return lines
     deposit = Decimal(str(machine.deposit_amount or 0)).quantize(Decimal("0.01"))
     if deposit > Decimal("0.00") and booking.payment_status != PaymentStatus.DEPOSIT_CONFIRMED:
@@ -1132,7 +1132,7 @@ def create_booking(
         total_price_net=total_price,
         deposit_paid=Decimal("0.00"),
         has_damage_waiver=payload.has_damage_waiver,
-        status=BookingStatus.CONFIRMED,
+         status=BookingStatus.PENDING,
         payment_status=PaymentStatus.AWAITING_TRANSFER,
     )
 
@@ -1324,6 +1324,20 @@ def update_booking_status(
         _assert_machine_scope(current_user, machine)
     else:
         raise HTTPException(status_code=403, detail="Brak uprawnień do zmiany statusu.")
+    
+    if booking.status == BookingStatus.PENDING and payload.status not in (
+        BookingStatus.CONFIRMED,
+        BookingStatus.CANCELLED,
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Oczekującą rezerwację można tylko zaakceptować albo odrzucić.",
+        )
+    if payload.status == BookingStatus.CONFIRMED and booking.status != BookingStatus.PENDING:
+        raise HTTPException(
+            status_code=409,
+            detail="Akceptacja jest możliwa tylko dla rezerwacji oczekującej.",
+        )
 
     booking.status = payload.status
     db.commit()
@@ -1393,7 +1407,9 @@ def update_booking_payment(
             booking.deposit_paid = Decimal("0.00")
     else:
         raise HTTPException(status_code=403, detail="Brak uprawnień do płatności.")
-
+    if booking.status == BookingStatus.PENDING:
+        raise HTTPException(status_code=409, detail="Rezerwacja czeka na akceptację wypożyczalni.")
+    
     db.commit()
     db.refresh(booking)
     
@@ -1471,6 +1487,8 @@ def update_booking_schedule(
 
     if booking.status == BookingStatus.CANCELLED:
         raise HTTPException(status_code=409, detail="Nie można przesuwać anulowanej rezerwacji.")
+    if booking.status == BookingStatus.PENDING:
+        raise HTTPException(status_code=409, detail="Rezerwacja czeka na akceptację wypożyczalni.")
     if booking.status == BookingStatus.COMPLETED:
         raise HTTPException(status_code=409, detail="Nie można przesuwać zakończonej rezerwacji.")
     
@@ -2236,6 +2254,8 @@ def update_rental_payment(
 
     if booking.status == BookingStatus.CANCELLED:
         raise HTTPException(status_code=409, detail="Anulowane zlecenie — brak opłaty najmu.")
+    if booking.status == BookingStatus.PENDING:
+        raise HTTPException(status_code=409, detail="Rezerwacja czeka na akceptację wypożyczalni.")
 
     pay = _ensure_rental_payment(db, booking, machine)
     new_status = (payload.status or "").strip().upper()
@@ -2352,6 +2372,8 @@ def start_online_checkout(
     if not machine:
         raise HTTPException(status_code=404, detail="Nie znaleziono maszyny.")
     lines = _online_open_lines(db, booking, machine)
+    if booking.status == BookingStatus.PENDING:
+        raise HTTPException(status_code=409, detail="Rezerwacja czeka na akceptację wypożyczalni.")
     if not lines:
         raise HTTPException(status_code=409, detail="Brak otwartych kwot do zapłaty.")
     frontend = (os.getenv("FRONTEND_URL") or "http://localhost:3000").rstrip("/")

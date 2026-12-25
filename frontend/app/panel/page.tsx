@@ -40,7 +40,7 @@ export default function PanelPage() {
   const [blocks, setBlocks] = useState<UnavailabilityBlock[]>([]);
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [paymentFilter, setPaymentFilter] = useState<"ALL" | "TRANSFER_REPORTED">("ALL");
-  const [timeFilter, setTimeFilter] = useState<"ALL" | "TODAY" | "WEEK" | "DAY">("TODAY");
+  const [timeFilter, setTimeFilter] = useState<"ALL" | "TODAY" | "WEEK" | "DAY">("ALL");
   const [dayFilterIso, setDayFilterIso] = useState<string | null>(null);
   const [ganttMode, setGanttMode] = useState<"week" | "day">("week");
   const [ganttAnchor, setGanttAnchor] = useState<Date | null>(null);
@@ -194,8 +194,8 @@ export default function PanelPage() {
           x.payment_status === "TRANSFER_REPORTED" ||
           x.rental_status === "REPORTED" ||
           x.extension_status === "REPORTED";
-        const pa = needs(a) ? 0 : 1;
-        const pb = needs(b) ? 0 : 1;
+        const pa = a.status === "PENDING" ? 0 : needs(a) ? 1 : 2;
+        const pb = b.status === "PENDING" ? 0 : needs(b) ? 1 : 2;
         if (pa !== pb) return pa - pb;
         const ta = new Date(a.start_time).getTime();
         const tb = new Date(b.start_time).getTime();
@@ -360,6 +360,7 @@ export default function PanelPage() {
       b.extension_status === "REPORTED");
 
   const payRowState = (b: Booking) => {
+    if (b.status === "PENDING") return "pending";
     if (needsPayConfirm(b)) return "wait";
     if (
       b.status !== "CANCELLED" &&
@@ -1423,6 +1424,24 @@ const fleetMachines = useMemo(
                     </div>
 
                   )}
+                  {selectedBooking.status === "PENDING" && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleStatusChange(selectedBooking.id, "CONFIRMED")}
+                        className="inline-flex items-center text-xs font-semibold border border-emerald-500/40 text-emerald-300 hover:bg-emerald-400 hover:text-black px-2.5 py-1.5 rounded-full transition"
+                      >
+                        Akceptuj
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleStatusChange(selectedBooking.id, "CANCELLED")}
+                        className="inline-flex items-center text-xs font-medium border border-rose-500/40 text-rose-300 hover:bg-rose-400 hover:text-black px-2.5 py-1.5 rounded-full transition"
+                      >
+                        Odrzuć
+                      </button>
+                    </>
+                  )}
                   {selectedBooking.status === "CONFIRMED" && (
                     <button
                       type="button"
@@ -1468,70 +1487,59 @@ const fleetMachines = useMemo(
                     Klik wiersza = wybór · Akcje = PDF / przedłuż / status w pasku.
                   </p>
                 </div>
-                <div className="flex gap-1.5 flex-wrap">
-                  {(
-                    [
-                      ["TODAY", "Dziś"],
-                      ["WEEK", "Ten tydzień"],
-                      ["ALL", "Wszystkie"],
-                    ] as const
-                  ).map(([k, label]) => (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() => {
-                        setTimeFilter(k);
+                <div className="flex gap-3 flex-wrap items-end">
+                  <label className="block w-[9.5rem]">
+                    <span className="block text-[11px] text-zinc-500 mb-1 px-1">Termin</span>
+                    <SoftSelect
+                      size="sm"
+                      value={timeFilter === "DAY" ? "ALL" : timeFilter}
+                      onChange={(v) => {
+                        setTimeFilter(v as "ALL" | "TODAY" | "WEEK" | "DAY");
                         setDayFilterIso(null);
                       }}
-                      className={`text-xs px-3 py-1.5 rounded-full border transition ${
-                        timeFilter === k
-                          ? "bg-brand text-black border-brand"
-                          : "bg-transparent text-zinc-400 border-white/10 hover:text-white"
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
+                      options={[
+                        { value: "ALL", label: "Wszystkie" },
+                        { value: "TODAY", label: "Dziś" },
+                        { value: "WEEK", label: "Ten tydzień" },
+                      ]}
+                      ariaLabel="Termin"
+                    />
+                  </label>
                   {timeFilter === "DAY" && dayFilterIso && (
                     <span className="text-xs px-3 py-1.5 rounded-full border border-brand/40 text-brand">
                       Dzień {dayFilterIso}
                     </span>
                   )}
-                  {["ALL", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "CANCELLED"].map((k) => (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() => setStatusFilter(k)}
-                      className={`text-xs px-3 py-1.5 rounded-full border transition ${
-                        statusFilter === k
-                          ? "bg-white text-black border-white"
-                          : "bg-transparent text-zinc-400 border-white/10 hover:border-white/25 hover:text-white"
-                      }`}
-                    >
-                      {k === "ALL" ? t(locale, "statusFilterAll") : statusMeta(k, locale).label}
-                    </button>
-                  ))}
-
-                  {(
-                    [
-                      ["ALL", t(locale, "paymentFilterAll")],
-                      ["TRANSFER_REPORTED", t(locale, "paymentFilterReported")],
-                    ] as const
-                  ).map(([k, label]) => (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() => setPaymentFilter(k)}
-                      className={`text-xs px-3 py-1.5 rounded-full border transition ${
-                        paymentFilter === k
-                          ? "bg-amber-400 text-black border-amber-400"
-                          : "bg-transparent text-zinc-400 border-white/10 hover:border-white/25 hover:text-white"
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-
+                  <label className="block w-[12.5rem]">
+                    <span className="block text-[11px] text-zinc-500 mb-1 px-1">Status</span>
+                    <SoftSelect
+                      size="sm"
+                      value={statusFilter}
+                      onChange={setStatusFilter}
+                      options={[
+                        { value: "ALL", label: t(locale, "statusFilterAll") },
+                        { value: "PENDING", label: statusMeta("PENDING", locale).label },
+                        { value: "CONFIRMED", label: statusMeta("CONFIRMED", locale).label },
+                        { value: "IN_PROGRESS", label: statusMeta("IN_PROGRESS", locale).label },
+                        { value: "COMPLETED", label: statusMeta("COMPLETED", locale).label },
+                        { value: "CANCELLED", label: statusMeta("CANCELLED", locale).label },
+                      ]}
+                      ariaLabel="Status"
+                    />
+                  </label>
+                  <label className="block w-[12.5rem]">
+                    <span className="block text-[11px] text-zinc-500 mb-1 px-1">Kaucja</span>
+                    <SoftSelect
+                      size="sm"
+                      value={paymentFilter}
+                      onChange={(v) => setPaymentFilter(v as "ALL" | "TRANSFER_REPORTED")}
+                      options={[
+                        { value: "ALL", label: t(locale, "paymentFilterAll") },
+                        { value: "TRANSFER_REPORTED", label: t(locale, "paymentFilterReported") },
+                      ]}
+                      ariaLabel="Kaucja"
+                    />
+                  </label>
                 </div>
               </div>
               <div className="overflow-x-auto scroll-thin">
@@ -1591,13 +1599,15 @@ const fleetMachines = useMemo(
                                   {st.label}
                                 </span>
                                 <span className={`text-[10px] px-2 py-0.5 rounded-full ${
-                                  payRowState(b) === "wait"
+                                  payRowState(b) === "pending" || payRowState(b) === "wait"
                                     ? "bg-amber-500/10 text-amber-300 border border-amber-500/20"
                                     : payRowState(b) === "due"
                                       ? "bg-white/[0.06] text-zinc-300 border border-white/10"
                                       : "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
                                 }`}>
-                                  {payRowState(b) === "wait"
+                                  {payRowState(b) === "pending"
+                                    ? t(locale, "payCardPending")
+                                    : payRowState(b) === "wait"
                                     ? t(locale, "payCardWait")
                                     : payRowState(b) === "due"
                                       ? t(locale, "payCardDue")
@@ -1617,6 +1627,17 @@ const fleetMachines = useMemo(
                                       className="inline-flex items-center text-xs font-medium border border-emerald-500/40 text-emerald-300 hover:bg-emerald-400 hover:text-black px-2.5 py-1.5 rounded-full transition"
                                     >
                                       {t(locale, "payConfirmAll")}
+                                    </button>
+                                  ) : b.status === "PENDING" ? (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleStatusChange(b.id, "CONFIRMED");
+                                      }}
+                                      className="inline-flex items-center text-xs font-semibold border border-emerald-500/40 text-emerald-300 hover:bg-emerald-400 hover:text-black px-2.5 py-1.5 rounded-full transition"
+                                    >
+                                      Akceptuj
                                     </button>
                                   ) : b.status === "CONFIRMED" ? (
                                     <button
