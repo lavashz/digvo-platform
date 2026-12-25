@@ -18,6 +18,7 @@ import { API_URL, authHeaders, formatApiError } from "../lib/api";
 import { machineImageUrl } from "../lib/machineImages";
 import SoftSelect from "../components/SoftSelect";
 import StarRating from "../components/StarRating";
+import BookingThread from "../components/BookingThread";
 
 
 function MyBookingsPage() {
@@ -52,6 +53,7 @@ function MyBookingsPage() {
   const [reviewRating, setReviewRating] = useState<Record<string, number>>({});
   const [reviewComment, setReviewComment] = useState<Record<string, string>>({});
   const [reviewHover, setReviewHover] = useState<Record<string, number>>({});
+  const [threadBooking, setThreadBooking] = useState<Booking | null>(null);
 
 useEffect(() => {
   if (searchParams.get("fresh") === "1") setShowNextSteps(true);
@@ -749,16 +751,21 @@ const dismissNextSteps = () => {
                                 {t(locale, "cancelBooking")}
                               </button>
                             )}
-                            <a
-                              href={`mailto:kontakt@digvo.pl?subject=${encodeURIComponent(
-                                `Digvo rezerwacja ${b.id.slice(0, 8)}`
-                              )}&body=${encodeURIComponent(
-                                `Rezerwacja: ${b.id}\nMaszyna: ${b.machine_name || ""}\nWypożyczalnia: ${b.organization_name || ""}\n`
-                              )}`}
-                              className="inline-flex items-center text-xs font-medium border border-white/15 text-zinc-300 hover:bg-white hover:text-black px-3 py-1.5 rounded-full transition"
+                            
+                            <button
+                              type="button"
+                              onClick={() => setThreadBooking(b)}
+                              className={`inline-flex items-center text-xs font-medium border px-3 py-1.5 rounded-full transition ${
+                                (b.unread_count || 0) > 0
+                                  ? "border-brand/50 text-brand hover:bg-brand hover:text-black"
+                                  : "border-white/15 text-zinc-300 hover:bg-white hover:text-black"
+                              }`}
                             >
-                              {t(locale, "contactVendor")}
-                            </a>
+                              {b.dispute_status === "OPEN"
+                                ? t(locale, "disputeButton")
+                                : t(locale, "chatButton")}
+                              {(b.unread_count || 0) > 0 ? ` · ${b.unread_count}` : ""}
+                            </button>
 
                             <a
                               href={`${API_URL}/bookings/${b.id}/pdf`}
@@ -911,6 +918,18 @@ const dismissNextSteps = () => {
               </div>
             </div>
           </div>
+        )}
+        {threadBooking && authUser && (
+          <BookingThread
+            bookingId={threadBooking.id}
+            machineName={threadBooking.machine_name || ""}
+            counterpart={threadBooking.organization_name || ""}
+            bookingStatus={threadBooking.status}
+            token={authUser.token}
+            locale={locale}
+            onClose={() => setThreadBooking(null)}
+            onChanged={reloadMine}
+          />
         )}
       <LoginModal
         open={showLogin}

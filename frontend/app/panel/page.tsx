@@ -16,6 +16,7 @@ import Toast from "../components/Toast";
 import { useFlash } from "../lib/flash";
 import FleetGantt from "../components/FleetGantt";
 import SoftSelect from "../components/SoftSelect";
+import BookingThread from "../components/BookingThread";
 import { machineImageUrl } from "../lib/machineImages";
 
 export default function PanelPage() {
@@ -45,6 +46,7 @@ export default function PanelPage() {
   const [ganttMode, setGanttMode] = useState<"week" | "day">("week");
   const [ganttAnchor, setGanttAnchor] = useState<Date | null>(null);
   const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null);
+  const [threadOpen, setThreadOpen] = useState(false);
   const selectedPanelRef = useRef<HTMLDivElement | null>(null);
   const [extendDaysPanel, setExtendDaysPanel] = useState("1");
   const [dispatcherTab, setDispatcherTab] = useState<"schedule" | "fleet" | "org">("schedule");
@@ -1340,6 +1342,23 @@ const fleetMachines = useMemo(
                     </button>
                   )}
 
+                  {(authUser.role === "DISPATCHER" || authUser.role === "ADMIN") && (
+                    <button
+                      type="button"
+                      onClick={() => setThreadOpen(true)}
+                      className={`inline-flex items-center text-xs font-medium border px-2.5 py-1.5 rounded-full transition ${
+                        (selectedBooking.unread_count || 0) > 0
+                          ? "border-brand/50 text-brand hover:bg-brand hover:text-black"
+                          : "border-white/15 text-zinc-300 hover:bg-white hover:text-black"
+                      }`}
+                    >
+                      {selectedBooking.dispute_status === "OPEN"
+                        ? t(locale, "disputeButton")
+                        : t(locale, "chatButton")}
+                      {(selectedBooking.unread_count || 0) > 0 ? ` · ${selectedBooking.unread_count}` : ""}
+                    </button>
+                  )}
+
                   <a
                     href={`${API_URL}/bookings/${selectedBooking.id}/pdf`}
                     target="_blank"
@@ -2090,6 +2109,19 @@ const fleetMachines = useMemo(
               </div>
             </div>
           )}  
+
+      {threadOpen && selectedBooking && authUser && (
+        <BookingThread
+          bookingId={selectedBooking.id}
+          machineName={machineName(selectedBooking.machine_id)}
+          counterpart={selectedBooking.client_name || ""}
+          bookingStatus={selectedBooking.status}
+          token={authUser.token}
+          locale={locale}
+          onClose={() => setThreadOpen(false)}
+          onChanged={reload}
+        />
+      )}
 
       <LoginModal
         open={showLogin}

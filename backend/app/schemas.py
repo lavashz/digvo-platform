@@ -208,3 +208,23 @@ class StripePayConfirm(BaseModel):
 class ReviewCreate(BaseModel):
     rating: int = Field(ge=1, le=5)
     comment: str | None = Field(default=None, max_length=500)
+
+
+class MessageCreate(BaseModel):
+    body: str = Field(min_length=1, max_length=1000)
+
+
+class DisputeOpen(BaseModel):
+    reason: str
+    details: str | None = Field(default=None, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def reason_ok(cls, v: str) -> str:
+        if v not in {"DAMAGE", "DELAY", "PAYMENT", "OTHER"}:
+            raise ValueError("Nieznany powód sporu.")
+        return v
+
+
+class DisputeResolve(BaseModel):
+    resolution: str | None = Field(default=None, max_length=500)

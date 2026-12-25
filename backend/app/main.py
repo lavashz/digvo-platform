@@ -13,21 +13,23 @@ from decimal import Decimal
 from uuid import UUID
 from fastapi import FastAPI, Depends, HTTPException, status, Request
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 from app.database import SessionLocal
 from app.models import (
     User, UserRole, Machine, OperatorProfile, TransportVehicle,
     OperatorQualification, Booking, BookingStatus, PaymentStatus,
-    UnavailabilityBlock, HandoverProtocol, Qualification, Organization, Payment, Invoice, Review
+    UnavailabilityBlock, HandoverProtocol, Qualification, Organization, Payment, Invoice, Review,
+    BookingMessage, BookingDispute, BookingThreadRead,
 )
 from app.schemas import (
     BookingCreate, BookingResponse, BookingQuoteResponse, BookingStatusUpdate,
     BookingScheduleUpdate, BookingPaymentUpdate,
     HandoverCreate, BlockCreate, LoginRequest, MachineCreate, MachineUpdate, TokenResponse, RegisterRequest,
     NipLookupResponse, VendorRegisterRequest,
-    WARSAW, OrganizationUpdate, ExtensionPaymentUpdate, DepositSettlementUpdate, RentalPaymentUpdate, OnlinePayConfirm, StripePayConfirm, ReviewCreate
+    WARSAW, OrganizationUpdate, ExtensionPaymentUpdate, DepositSettlementUpdate, RentalPaymentUpdate, OnlinePayConfirm, StripePayConfirm, ReviewCreate,
+    MessageCreate, DisputeOpen, DisputeResolve,
 )
 from app.auth import verify_password, create_access_token, get_current_user, hash_password
 from datetime import timezone
@@ -1269,6 +1271,169 @@ def create_booking(
         status=new_booking.status.value
     )
 
+def _booking_list_rows(db: Session, bookings: list[Booking], current_user: User) -> list[dict]:
+    if not bookings:
+        return []
+    booking_ids = [booking.id for booking in bookings]
+    machine_ids = {booking.machine_id for booking in bookings}
+    machines = {
+        machine.id: machine
+        for machine in db.execute(
+            select(Machine)
+            .options(joinedload(Machine.organization))
+            .where(Machine.id.in_(machine_ids))
+        ).scalars().unique().all()
+    }
+    user_ids = {booking.client_id for booking in bookings}
+    user_ids.update(booking.operator_id for booking in bookings if booking.operator_id)
+    users = {
+        user.id: user
+        for user in db.execute(select(User).where(User.id.in_(user_ids))).scalars().all()
+    }
+    protocols_by_booking: dict = {booking_id: [] for booking_id in booking_ids}
+    for protocol in db.execute(
+        select(HandoverProtocol).where(HandoverProtocol.booking_id.in_(booking_ids))
+    ).scalars().all():
+        protocols_by_booking[protocol.booking_id].append(protocol)
+    payments_by_booking: dict = {booking_id: [] for booking_id in booking_ids}
+    for payment in db.execute(
+        select(Payment).where(Payment.booking_id.in_(booking_ids))
+    ).scalars().all():
+        payments_by_booking[payment.booking_id].append(payment)
+    invoices = {
+        invoice.booking_id: invoice
+        for invoice in db.execute(
+            select(Invoice).where(Invoice.booking_id.in_(booking_ids))
+        ).scalars().all()
+    }
+    reviews = {
+        review.booking_id: review
+        for review in db.execute(
+            select(Review).where(Review.booking_id.in_(booking_ids))
+        ).scalars().all()
+    }
+    disputes = {
+        dispute.booking_id: dispute.status
+        for dispute in db.execute(
+            select(BookingDispute).where(BookingDispute.booking_id.in_(booking_ids))
+        ).scalars().all()
+    }
+    unread = _unread_counts(db, booking_ids, current_user.id)
+
+    def newest(rows: list[Payment]) -> list[Payment]:
+        return sorted(rows, key=lambda row: row.created_at or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+
+    result = []
+    for booking in bookings:
+        machine = machines.get(booking.machine_id)
+        client = users.get(booking.client_id)
+        operator = users.get(booking.operator_id) if booking.operator_id else None
+        payments = payments_by_booking.get(booking.id, [])
+        extension_title = f"DIGVO-EXT-{str(booking.id)[:8].upper()}"
+        open_extensions = newest([
+            payment for payment in payments
+            if payment.kind == "EXTENSION" and payment.status in ("DUE", "REPORTED")
+        ])
+        extension = open_extensions[0] if open_extensions else None
+        settlements = newest([
+            payment for payment in payments
+            if payment.kind in ("REFUND", "DAMAGE")
+        ])
+        settlement = None
+        for payment in settlements:
+            if payment.kind == "DAMAGE" or payment.status == "HELD":
+                settlement = payment
+                break
+        if settlement is None and settlements:
+            settlement = settlements[0]
+        rentals = newest([payment for payment in payments if payment.kind == "RENTAL"])
+        rental = rentals[0] if rentals else None
+        rental_title = f"DIGVO-RENT-{str(booking.id)[:8].upper()}"
+        if rental:
+            rental_due = float(rental.amount_net)
+            rental_status = rental.status
+        else:
+            extension_sum = Decimal("0.00")
+            for payment in payments:
+                if payment.kind == "EXTENSION":
+                    extension_sum += Decimal(str(payment.amount_net or 0))
+            legacy = (
+                Decimal(str(booking.total_price_net or 0)) - extension_sum
+            ).quantize(Decimal("0.01"))
+            if legacy < Decimal("0.00"):
+                legacy = Decimal("0.00")
+            rental_due = float(legacy)
+            rental_status = "DUE" if legacy > Decimal("0.00") else None
+        if settlement is None:
+            settlement_fields = {
+                "deposit_settlement": None,
+                "deposit_hold_net": 0.0,
+                "deposit_refund_net": 0.0,
+            }
+        elif settlement.kind == "DAMAGE" or settlement.status == "HELD":
+            settlement_fields = {
+                "deposit_settlement": "HELD",
+                "deposit_hold_net": float(settlement.amount_net),
+                "deposit_refund_net": 0.0,
+            }
+        else:
+            settlement_fields = {
+                "deposit_settlement": "REFUNDED",
+                "deposit_hold_net": 0.0,
+                "deposit_refund_net": float(settlement.amount_net),
+            }
+        invoice = invoices.get(booking.id)
+        review = reviews.get(booking.id)
+        result.append({
+            "id": str(booking.id),
+            "client_id": str(booking.client_id),
+            "client_name": client.full_name if client else None,
+            "client_email": client.email if client else None,
+            "client_phone": client.phone if client else None,
+            "machine_id": str(booking.machine_id),
+            "machine_name": machine.name if machine else None,
+            "machine_category": machine.category if machine else None,
+            "organization_name": (
+                machine.organization.name
+                if machine and getattr(machine, "organization", None)
+                else None
+            ),
+            "image_url": machine.image_url if machine else None,
+            "operator_id": str(booking.operator_id) if booking.operator_id else None,
+            "operator_name": operator.full_name if operator else None,
+            "start_time": booking.start_time,
+            "end_time": booking.end_time,
+            "delivery_address": booking.delivery_address,
+            "total_price_net": float(booking.total_price_net),
+            "status": booking.status.value,
+            **_payment_fields(booking, machine),
+            "extension_due_net": float(extension.amount_net) if extension else 0.0,
+            "extension_status": extension.status if extension else None,
+            "extension_transfer_title": extension_title,
+            **settlement_fields,
+            "rental_due_net": rental_due,
+            "rental_status": rental_status,
+            "rental_transfer_title": rental_title,
+            "invoice_number": invoice.number if invoice else None,
+            "invoice_status": invoice.status if invoice else None,
+            "invoice_amount_net": float(invoice.amount_net) if invoice else 0,
+            "invoice_issuer": invoice.issuer_name if invoice else None,
+            "review_rating": review.rating if review else None,
+            "review_comment": review.comment if review else None,
+            "dispute_status": disputes.get(booking.id),
+            "unread_count": unread.get(booking.id, 0),
+            "protocols": [
+                {
+                    "protocol_type": protocol.protocol_type,
+                    "engine_hours_reading": float(protocol.engine_hours_reading),
+                    "created_at": protocol.created_at,
+                }
+                for protocol in protocols_by_booking.get(booking.id, [])
+            ],
+        })
+    return result
+
+
 @app.get("/bookings")
 def list_bookings(
     db: Session = Depends(get_db),
@@ -1286,66 +1451,12 @@ def list_bookings(
         if not current_user.organization_id:
             return []
         q = q.where(Machine.organization_id == current_user.organization_id)
-        
+
     if current_user.role == UserRole.OPERATOR:
         q = q.where(Booking.operator_id == current_user.id)
 
     bookings = db.execute(q).scalars().unique().all()
-    users = db.execute(select(User)).scalars().all()
-    users_map = {u.id: u.full_name for u in users}
-    users_email = {u.id: u.email for u in users}
-    users_phone = {u.id: u.phone for u in users}
-
-    result = []
-    for b in bookings:
-        protocols = db.execute(
-            select(HandoverProtocol).where(HandoverProtocol.booking_id == b.id)
-        ).scalars().all()
-        machine = db.get(Machine, b.machine_id)
-        result.append({
-            "id": str(b.id),
-            "client_id": str(b.client_id),
-            "client_name": users_map.get(b.client_id),
-            "client_email": users_email.get(b.client_id),
-            "client_phone": users_phone.get(b.client_id),
-            "machine_id": str(b.machine_id),
-            "machine_name": machine.name if machine else None,
-            "machine_category": machine.category if machine else None,
-            "organization_name": (
-                machine.organization.name
-                if machine and getattr(machine, "organization", None)
-                else None
-            ),
-            "image_url": machine.image_url if machine else None,
-            "operator_id": str(b.operator_id) if b.operator_id else None,
-            "operator_name": users_map.get(b.operator_id) if b.operator_id else None,
-            "start_time": b.start_time,
-            "end_time": b.end_time,
-            "delivery_address": b.delivery_address,
-            "total_price_net": float(b.total_price_net),
-            "status": b.status.value,
-            **_payment_fields(b, machine),
-            **_extension_fields(db, b),
-            **_settlement_fields(db, b),
-            **_rental_fields(db, b),
-            **_invoice_fields(db, b, machine),
-            "review_rating": (
-                db.execute(select(Review.rating).where(Review.booking_id == b.id)).scalar()
-            ),
-            "review_comment": (
-                db.execute(select(Review.comment).where(Review.booking_id == b.id)).scalar()
-            ),
-            "protocols": [
-                {
-                    "protocol_type": p.protocol_type,
-                    "engine_hours_reading": float(p.engine_hours_reading),
-                    "created_at": p.created_at,
-                }
-                for p in protocols
-            ],
-        })
-    db.commit()
-    return result
+    return _booking_list_rows(db, bookings, current_user)
 
 
 @app.patch("/bookings/{booking_id}/status")
@@ -1957,64 +2068,8 @@ def list_my_bookings(
         .where(Booking.client_id == current_user.id)
         .order_by(Booking.start_time.desc())
     ).scalars().all()
+    return _booking_list_rows(db, bookings, current_user)
 
-    users = db.execute(select(User)).scalars().all()
-    users_map = {u.id: u.full_name for u in users}
-    users_email = {u.id: u.email for u in users}
-    users_phone = {u.id: u.phone for u in users}
-
-    result = []
-    for b in bookings:
-        protocols = db.execute(
-            select(HandoverProtocol).where(HandoverProtocol.booking_id == b.id)
-        ).scalars().all()
-        machine = db.get(Machine, b.machine_id)
-        if machine and machine.organization_id and not machine.organization:
-            _ = machine.organization  # touch relationship
-        result.append({
-            "id": str(b.id),
-            "client_id": str(b.client_id),
-            "machine_id": str(b.machine_id),
-            "machine_name": machine.name if machine else None,
-            "machine_category": machine.category if machine else None,
-            "client_name": users_map.get(b.client_id),
-            "client_email": users_email.get(b.client_id),
-            "client_phone": users_phone.get(b.client_id),
-            "organization_name": (
-                machine.organization.name
-                if machine and getattr(machine, "organization", None)
-                else None
-            ),
-            "image_url": machine.image_url if machine else None,
-            "operator_id": str(b.operator_id) if b.operator_id else None,
-            "operator_name": users_map.get(b.operator_id) if b.operator_id else None,
-            "start_time": b.start_time,
-            "end_time": b.end_time,
-            "delivery_address": b.delivery_address,
-            "total_price_net": float(b.total_price_net),
-            "status": b.status.value,
-            **_payment_fields(b, machine),
-            **_extension_fields(db, b),
-            **_settlement_fields(db, b),
-            **_rental_fields(db, b),
-            **_invoice_fields(db, b, machine),
-            "review_rating": (
-                db.execute(select(Review.rating).where(Review.booking_id == b.id)).scalar()
-            ),
-            "review_comment": (
-                db.execute(select(Review.comment).where(Review.booking_id == b.id)).scalar()
-            ),
-            "protocols": [
-                {
-                    "protocol_type": p.protocol_type,
-                    "engine_hours_reading": float(p.engine_hours_reading),
-                    "created_at": p.created_at,
-                }
-                for p in protocols
-            ],
-        })
-    db.commit()
-    return result
 
 @app.post("/bookings/{booking_id}/review")
 def create_booking_review(
@@ -2049,6 +2104,327 @@ def create_booking_review(
     db.add(review)
     db.commit()
     return {"rating": review.rating, "comment": review.comment}
+
+
+def _booking_for_party(db: Session, booking_id: UUID, user: User) -> Booking:
+    booking = db.get(Booking, booking_id)
+    if not booking:
+        raise HTTPException(status_code=404, detail="Nie znaleziono rezerwacji.")
+    if user.role == UserRole.CLIENT and booking.client_id == user.id:
+        return booking
+    if user.role == UserRole.ADMIN:
+        return booking
+    if user.role == UserRole.DISPATCHER:
+        machine = db.get(Machine, booking.machine_id)
+        if machine and user.organization_id and machine.organization_id == user.organization_id:
+            return booking
+    raise HTTPException(status_code=403, detail="Brak dostępu do tej rozmowy.")
+
+
+def _dispute_payload(dispute: BookingDispute | None) -> dict | None:
+    if not dispute:
+        return None
+    return {
+        "status": dispute.status,
+        "reason": dispute.reason,
+        "details": dispute.details,
+        "resolution": dispute.resolution,
+        "created_at": dispute.created_at,
+        "resolved_at": dispute.resolved_at,
+    }
+
+
+@app.get("/bookings/{booking_id}/thread")
+def get_booking_thread(
+    booking_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    booking = _booking_for_party(db, booking_id, current_user)
+    _mark_thread_read(db, booking.id, current_user.id)
+    dispute = db.execute(
+        select(BookingDispute).where(BookingDispute.booking_id == booking.id)
+    ).scalar_one_or_none()
+    rows = db.execute(
+        select(BookingMessage)
+        .where(BookingMessage.booking_id == booking.id)
+        .order_by(BookingMessage.created_at.asc())
+    ).scalars().all()
+    sender_ids = {row.sender_id for row in rows}
+    users = {}
+    if sender_ids:
+        users = {
+            u.id: u
+            for u in db.execute(select(User).where(User.id.in_(sender_ids))).scalars().all()
+        }
+    can_write = booking.status != BookingStatus.CANCELLED or (
+        dispute is not None and dispute.status == "OPEN"
+    )
+    machine = db.get(Machine, booking.machine_id)
+    db.commit()
+    return {
+        "can_write": can_write,
+        "peer_last_read_at": _peer_last_read_at(db, booking, current_user),
+        "booking": {
+            "status": booking.status.value,
+            "start_time": booking.start_time,
+            "end_time": booking.end_time,
+            "delivery_address": booking.delivery_address,
+            "machine_name": machine.name if machine else None,
+        },
+        "dispute": _dispute_payload(dispute),
+        "messages": [
+            {
+                "id": str(row.id),
+                "body": row.body,
+                "created_at": row.created_at,
+                "mine": row.sender_id == current_user.id,
+                "sender_name": users[row.sender_id].full_name if row.sender_id in users else None,
+                "sender_role": users[row.sender_id].role.value if row.sender_id in users else None,
+            }
+            for row in rows
+        ],
+    }
+
+
+@app.post("/bookings/{booking_id}/messages")
+def post_booking_message(
+    booking_id: UUID,
+    payload: MessageCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    booking = _booking_for_party(db, booking_id, current_user)
+    dispute = db.execute(
+        select(BookingDispute).where(BookingDispute.booking_id == booking.id)
+    ).scalar_one_or_none()
+    can_write = booking.status != BookingStatus.CANCELLED or (
+        dispute is not None and dispute.status == "OPEN"
+    )
+    if not can_write:
+        raise HTTPException(status_code=409, detail="Tej rezerwacji nie można już pisać.")
+    body = payload.body.strip()
+    if not body:
+        raise HTTPException(status_code=422, detail="Wiadomość nie może być pusta.")
+    message = BookingMessage(booking_id=booking.id, sender_id=current_user.id, body=body)
+    db.add(message)
+    db.commit()
+    return {"id": str(message.id), "body": message.body}
+
+
+@app.post("/bookings/{booking_id}/dispute")
+def open_booking_dispute(
+    booking_id: UUID,
+    payload: DisputeOpen,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    booking = _booking_for_party(db, booking_id, current_user)
+    if booking.status not in (
+        BookingStatus.CONFIRMED,
+        BookingStatus.IN_PROGRESS,
+        BookingStatus.COMPLETED,
+    ):
+        raise HTTPException(status_code=409, detail="Spór można otworzyć po akceptacji rezerwacji.")
+    existing = db.execute(
+        select(BookingDispute).where(BookingDispute.booking_id == booking.id)
+    ).scalar_one_or_none()
+    if existing:
+        raise HTTPException(status_code=409, detail="Ta rezerwacja ma już spór.")
+    details = (payload.details or "").strip() or None
+    dispute = BookingDispute(
+        booking_id=booking.id,
+        opened_by=current_user.id,
+        reason=payload.reason,
+        details=details,
+        status="OPEN",
+    )
+    db.add(dispute)
+    db.commit()
+    return _dispute_payload(dispute)
+
+
+@app.post("/bookings/{booking_id}/dispute/resolve")
+def resolve_booking_dispute(
+    booking_id: UUID,
+    payload: DisputeResolve,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    booking = _booking_for_party(db, booking_id, current_user)
+    dispute = db.execute(
+        select(BookingDispute).where(BookingDispute.booking_id == booking.id)
+    ).scalar_one_or_none()
+    if not dispute:
+        raise HTTPException(status_code=404, detail="Nie znaleziono sporu.")
+    if dispute.status != "OPEN":
+        raise HTTPException(status_code=409, detail="Ten spór jest już zamknięty.")
+    dispute.status = "RESOLVED"
+    dispute.resolution = (payload.resolution or "").strip() or None
+    dispute.resolved_at = datetime.now(timezone.utc)
+    db.commit()
+    return _dispute_payload(dispute)
+
+
+def _mark_thread_read(db: Session, booking_id, user_id) -> None:
+    row = db.get(BookingThreadRead, (booking_id, user_id))
+    now = datetime.now(timezone.utc)
+    if row:
+        row.last_read_at = now
+    else:
+        db.add(BookingThreadRead(booking_id=booking_id, user_id=user_id, last_read_at=now))
+
+
+def _unread_count(db: Session, booking_id, user_id) -> int:
+    read = db.get(BookingThreadRead, (booking_id, user_id))
+    q = select(BookingMessage).where(
+        BookingMessage.booking_id == booking_id,
+        BookingMessage.sender_id != user_id,
+    )
+    if read:
+        q = q.where(BookingMessage.created_at > read.last_read_at)
+    return len(db.execute(q).scalars().all())
+
+
+def _unread_counts(db: Session, booking_ids: list, user_id) -> dict:
+    counts = {booking_id: 0 for booking_id in booking_ids}
+    if not booking_ids:
+        return counts
+    reads = {
+        row.booking_id: row.last_read_at
+        for row in db.execute(
+            select(BookingThreadRead).where(
+                BookingThreadRead.user_id == user_id,
+                BookingThreadRead.booking_id.in_(booking_ids),
+            )
+        ).scalars().all()
+    }
+    rows = db.execute(
+        select(BookingMessage.booking_id, BookingMessage.created_at).where(
+            BookingMessage.booking_id.in_(booking_ids),
+            BookingMessage.sender_id != user_id,
+        )
+    ).all()
+    for booking_id, created_at in rows:
+        last_read = reads.get(booking_id)
+        if last_read is None or created_at > last_read:
+            counts[booking_id] = counts.get(booking_id, 0) + 1
+    return counts
+
+
+def _peer_last_read_at(db: Session, booking: Booking, user: User):
+    if user.role == UserRole.CLIENT:
+        machine = db.get(Machine, booking.machine_id)
+        if not machine:
+            return None
+        reader_ids = db.execute(
+            select(User.id).where(
+                User.organization_id == machine.organization_id,
+                User.role == UserRole.DISPATCHER,
+            )
+        ).scalars().all()
+    else:
+        reader_ids = [booking.client_id]
+    if not reader_ids:
+        return None
+    reads = db.execute(
+        select(BookingThreadRead.last_read_at).where(
+            BookingThreadRead.booking_id == booking.id,
+            BookingThreadRead.user_id.in_(reader_ids),
+        )
+    ).scalars().all()
+    return max(reads) if reads else None
+
+
+def _visible_bookings(db: Session, user: User) -> list[Booking]:
+    q = select(Booking).join(Machine, Booking.machine_id == Machine.id)
+    if user.role == UserRole.CLIENT:
+        q = q.where(Booking.client_id == user.id)
+    elif user.role == UserRole.DISPATCHER:
+        if not user.organization_id:
+            return []
+        q = q.where(Machine.organization_id == user.organization_id)
+    elif user.role != UserRole.ADMIN:
+        return []
+    return db.execute(q).scalars().unique().all()
+
+
+@app.get("/threads/unread")
+def threads_unread(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    bookings = _visible_bookings(db, current_user)
+    counts = _unread_counts(db, [booking.id for booking in bookings], current_user.id)
+    return {"unread": sum(counts.values())}
+
+
+@app.get("/threads")
+def list_threads(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    bookings = _visible_bookings(db, current_user)
+    booking_ids = [booking.id for booking in bookings]
+    if not booking_ids:
+        return []
+    messages = db.execute(
+        select(BookingMessage)
+        .where(BookingMessage.booking_id.in_(booking_ids))
+        .order_by(BookingMessage.created_at.asc())
+    ).scalars().all()
+    last_by_booking = {}
+    for message in messages:
+        last_by_booking[message.booking_id] = message
+    threaded = [booking for booking in bookings if booking.id in last_by_booking]
+    if not threaded:
+        return []
+    machine_ids = {booking.machine_id for booking in threaded}
+    machines = {
+        machine.id: machine
+        for machine in db.execute(
+            select(Machine)
+            .options(joinedload(Machine.organization))
+            .where(Machine.id.in_(machine_ids))
+        ).scalars().unique().all()
+    }
+    client_ids = {booking.client_id for booking in threaded}
+    clients = {
+        user.id: user
+        for user in db.execute(select(User).where(User.id.in_(client_ids))).scalars().all()
+    }
+    disputes = {
+        row.booking_id: row.status
+        for row in db.execute(
+            select(BookingDispute).where(BookingDispute.booking_id.in_([booking.id for booking in threaded]))
+        ).scalars().all()
+    }
+    unread = _unread_counts(db, [booking.id for booking in threaded], current_user.id)
+    result = []
+    for booking in threaded:
+        last = last_by_booking[booking.id]
+        machine = machines.get(booking.machine_id)
+        client = clients.get(booking.client_id)
+        if current_user.role == UserRole.CLIENT:
+            counterpart = machine.organization.name if machine and machine.organization else None
+        else:
+            counterpart = client.full_name if client else None
+        result.append({
+            "booking_id": str(booking.id),
+            "machine_name": machine.name if machine else None,
+            "counterpart": counterpart,
+            "status": booking.status.value,
+            "start_time": booking.start_time,
+            "end_time": booking.end_time,
+            "delivery_address": booking.delivery_address,
+            "last_body": last.body,
+            "last_at": last.created_at,
+            "last_mine": last.sender_id == current_user.id,
+            "unread_count": unread.get(booking.id, 0),
+            "dispute_status": disputes.get(booking.id),
+        })
+    result.sort(key=lambda row: (row["unread_count"] == 0, -(row["last_at"].timestamp() if row["last_at"] else 0)))
+    return result
 
 
 @app.post("/machines")

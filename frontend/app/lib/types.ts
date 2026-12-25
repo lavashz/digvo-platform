@@ -88,6 +88,8 @@ export interface Booking {
   invoice_issuer?: string | null;
   review_rating?: number | null;
   review_comment?: string | null;
+  dispute_status?: string | null;
+  unread_count?: number;
 }
 
 export interface UnavailabilityBlock {

@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import type { AuthUser } from "../lib/types";
 import { t, type Locale, type Currency } from "../lib/i18n";
 import { LogoutIcon } from "./Icons";
+import { API_URL, authHeaders } from "../lib/api";
 
 interface SiteHeaderProps {
   locale: Locale;
@@ -34,6 +35,7 @@ export default function SiteHeader({
 }: SiteHeaderProps) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [unread, setUnread] = useState(0);
 
   useEffect(() => {
     setMenuOpen(false);
@@ -45,6 +47,31 @@ export default function SiteHeader({
       document.body.style.overflow = "";
     };
   }, [menuOpen]);
+
+  useEffect(() => {
+    if (!authUser?.token || authUser.role === "OPERATOR") {
+      setUnread(0);
+      return;
+    }
+    let stop = false;
+    const loadUnread = () => {
+      fetch(`${API_URL}/threads/unread`, { headers: authHeaders(authUser.token) })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (!stop && d) setUnread(Number(d.unread) || 0);
+        })
+        .catch(() => undefined);
+    };
+    loadUnread();
+    const timer = window.setInterval(loadUnread, 8000);
+    return () => {
+      stop = true;
+      window.clearInterval(timer);
+    };
+  }, [authUser]);
+
+  const canSeeMessages =
+    !!authUser && (authUser.role === "CLIENT" || authUser.role === "DISPATCHER" || authUser.role === "ADMIN");
 
   const initials = authUser
     ? authUser.full_name
@@ -128,12 +155,25 @@ export default function SiteHeader({
             </Link>
           )}
         </nav>
-
         <div className="flex items-center gap-2">
           <div className="hidden sm:block">
             <LocaleCurrency />
           </div>
-
+          {canSeeMessages && (
+            <Link
+              href="/wiadomosci"
+              className={`px-3.5 py-1.5 rounded-full text-[13px] font-medium transition ${
+                isActive("/wiadomosci") ? "bg-white text-black" : "text-zinc-400 hover:text-white"
+              }`}
+            >
+              {t(locale, "navMessages")}
+              {unread > 0 && (
+                <span className="ml-1.5 inline-flex min-w-5 h-5 px-1 items-center justify-center rounded-full bg-brand text-black text-[11px] font-semibold">
+                  {unread > 9 ? "9+" : unread}
+                </span>
+              )}
+            </Link>
+          )}
           {authUser ? (
             <div className="flex items-center gap-2">
               <span className="hidden lg:inline text-xs text-zinc-400 max-w-[10rem] truncate">
@@ -216,7 +256,17 @@ export default function SiteHeader({
                 {t(locale, "navPanel")}
               </Link>
             )}
-
+            {canSeeMessages && (
+              <Link
+                href="/wiadomosci"
+                className={`px-4 py-3 rounded-xl text-[15px] font-medium transition ${
+                  isActive("/wiadomosci") ? "bg-white text-black" : "text-zinc-300 hover:bg-white/[0.06]"
+                }`}
+              >
+                {t(locale, "navMessages")}
+                {unread > 0 ? ` · ${unread}` : ""}
+              </Link>
+            )}
             <div className="mt-3 pt-3 border-t border-white/[0.08]">
               <p className="px-4 mb-2 text-[11px] uppercase tracking-wider text-zinc-500">Język / waluta</p>
               <div className="px-4">
