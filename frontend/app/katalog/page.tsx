@@ -295,27 +295,24 @@ export default function CatalogPage() {
               {filtered.map((m) => {
                 const vendor = resolveMachineVendor(m);
                 const img = machineImageUrl(m);
+                const reserveHref =
+                  fromDate && toDate
+                    ? `/rezerwacja?machine=${m.id}&start=${fromDate}&end=${toDate}`
+                    : `/rezerwacja?machine=${m.id}`;
                 return (
-                  <Link
+                  <article
                     key={m.id}
-                    href={
-                      fromDate && toDate
-                        ? `/rezerwacja?machine=${m.id}&start=${fromDate}&end=${toDate}`
-                        : `/rezerwacja?machine=${m.id}`
-                    }
-                    className="group block rounded-2xl overflow-hidden bg-[#111113] border border-white/[0.06] hover:border-white/[0.14] transition-colors"
+                    className="group rounded-2xl overflow-hidden bg-[#111113] border border-white/[0.06] hover:border-white/[0.14] transition-colors"
                   >
-                    <div className="relative aspect-[4/3] overflow-hidden bg-[#1a1a1c]">
-                      <img
-                        src={img}
-                        alt={m.name}
-                        className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
-                        loading="lazy"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
-                      <span className="absolute top-3 left-3 text-[11px] font-medium bg-black/55 backdrop-blur-sm text-white px-2.5 py-1 rounded-full">
-                        {vendor.shortName}
-                      </span>
+                    <Link href={reserveHref} className="block">
+                      <div className="relative aspect-[4/3] overflow-hidden bg-[#1a1a1c]">
+                        <img
+                          src={img}
+                          alt={m.name}
+                          className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
+                          loading="lazy"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
                         <span
                           className={`absolute top-3 right-3 text-[11px] font-medium px-2.5 py-1 rounded-full border ${
                             fromDate && toDate
@@ -334,34 +331,49 @@ export default function CatalogPage() {
                           </p>
                         </div>
                       </div>
+                    </Link>
                     <div className="p-4">
-                      <h2 className="text-[15px] font-semibold text-white leading-snug tracking-tight line-clamp-2">
-                        {m.name}
-                      </h2>
-                      <p className="mt-1.5 text-xs text-zinc-500">
-                        {vendor.district} · {m.category}
-                      </p>
-                      <p className="mt-2 text-[11px] text-zinc-400 tabular-nums">
-                        {t(locale, "cardDeposit")}: {money(m.deposit_amount)}
-                        {" · "}
-                        {t(locale, "cardBuffer").replace(
-                          "{n}",
-                          String(m.service_buffer_hours ?? 0)
-                        )}
-                        {" · "}
-                        {t(locale, "cardTransport").replace(
-                          "{n}",
-                          String(m.transport_rate_per_km ?? 0)
-                        )}
-                        {m.udt_valid_until
-                          ? ` · ${t(locale, "cardUdt").replace("{d}", m.udt_valid_until)}`
-                          : ""}
-                      </p>
-                      <p className="mt-3 text-xs font-semibold text-brand group-hover:text-brand-soft transition">
-                        {t(locale, "reserve")} →
-                      </p>
+                      {m.organization_id ? (
+                        <Link
+                          href={`/wypozyczalnia/${m.organization_id}`}
+                          className="inline-flex text-[11px] font-medium bg-white/[0.06] text-zinc-200 px-2.5 py-1 rounded-full hover:text-white transition"
+                        >
+                          {vendor.shortName}
+                        </Link>
+                      ) : (
+                        <span className="inline-flex text-[11px] font-medium bg-white/[0.06] text-zinc-200 px-2.5 py-1 rounded-full">
+                          {vendor.shortName}
+                        </span>
+                      )}
+                      <Link href={reserveHref} className="block">
+                        <h2 className="mt-3 text-[15px] font-semibold text-white leading-snug tracking-tight line-clamp-2">
+                          {m.name}
+                        </h2>
+                        <p className="mt-1.5 text-xs text-zinc-500">
+                          {vendor.district} · {m.category}
+                        </p>
+                        <p className="mt-2 text-[11px] text-zinc-400 tabular-nums">
+                          {t(locale, "cardDeposit")}: {money(m.deposit_amount)}
+                          {" · "}
+                          {t(locale, "cardBuffer").replace(
+                            "{n}",
+                            String(m.service_buffer_hours ?? 0)
+                          )}
+                          {" · "}
+                          {t(locale, "cardTransport").replace(
+                            "{n}",
+                            String(m.transport_rate_per_km ?? 0)
+                          )}
+                          {m.udt_valid_until
+                            ? ` · ${t(locale, "cardUdt").replace("{d}", m.udt_valid_until)}`
+                            : ""}
+                        </p>
+                        <p className="mt-3 text-xs font-semibold text-brand group-hover:text-brand-soft transition">
+                          {t(locale, "reserve")} →
+                        </p>
+                      </Link>
                     </div>
-                  </Link>
+                  </article>
                 );
               })}
             </div>

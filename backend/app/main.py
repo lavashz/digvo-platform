@@ -796,7 +796,48 @@ def list_machines(
             "is_published": bool(m.is_published),
         })
     return result
-    
+
+def _public_machine(m: Machine) -> dict:
+    return {
+        "id": str(m.id),
+        "organization_id": str(m.organization_id),
+        "organization_name": m.organization.name if m.organization else None,
+        "name": m.name,
+        "category": m.category,
+        "daily_rate_net": float(m.daily_rate_net),
+        "deposit_amount": float(m.deposit_amount),
+        "transport_rate_per_km": float(m.transport_rate_per_km),
+        "service_buffer_hours": m.service_buffer_hours,
+        "udt_valid_until": m.udt_valid_until.isoformat() if m.udt_valid_until else None,
+        "image_url": m.image_url,
+        "is_published": bool(m.is_published),
+    }
+
+
+@app.get("/vendors/{vendor_id}")
+def get_public_vendor(vendor_id: UUID, db: Session = Depends(get_db)):
+    org = db.get(Organization, vendor_id)
+    if not org or not org.is_vendor:
+        raise HTTPException(status_code=404, detail="Nie znaleziono wypożyczalni.")
+    machines = db.execute(
+        select(Machine)
+        .options(joinedload(Machine.organization))
+        .where(
+            Machine.organization_id == org.id,
+            Machine.is_published.is_(True),
+        )
+        .order_by(Machine.name.asc())
+    ).scalars().unique().all()
+    return {
+        "id": str(org.id),
+        "name": org.name,
+        "base_lat": float(org.base_lat) if org.base_lat is not None else None,
+        "base_lng": float(org.base_lng) if org.base_lng is not None else None,
+        "machine_count": len(machines),
+        "machines": [_public_machine(m) for m in machines],
+    }
+
+   
 @app.get("/machines/fleet")
 def list_fleet_machines(
     db: Session = Depends(get_db),

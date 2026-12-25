@@ -1,0 +1,198 @@
+"use client";
+
+import { Suspense, useEffect, useState } from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import LoginModal from "../../components/LoginModal";
+import SiteHeader from "../../components/SiteHeader";
+import SiteFooter from "../../components/SiteFooter";
+import { useAuth } from "../../lib/auth";
+import { API_URL } from "../../lib/api";
+import { DEMO_ACCOUNTS, VENDORS } from "../../lib/vendors";
+import { machineImageUrl } from "../../lib/machineImages";
+import type { Machine } from "../../lib/types";
+import { t, formatMoney } from "../../lib/i18n";
+import { usePrefs } from "../../lib/usePrefs";
+import Toast from "../../components/Toast";
+import { useFlash } from "../../lib/flash";
+
+type VendorPage = {
+  id: string;
+  name: string;
+  base_lat: number | null;
+  base_lng: number | null;
+  machine_count: number;
+  machines: Machine[];
+};
+
+function vendorDistrict(name: string) {
+  const n = name.toLowerCase();
+  if (n.includes("terrarent")) return VENDORS.TERRARENT.district;
+  if (n.includes("budlift")) return VENDORS.BUDLIFT.district;
+  if (n.includes("kujawy")) return VENDORS.KUJAWY.district;
+  return null;
+}
+
+function VendorStorefrontPage() {
+  const params = useParams<{ id: string }>();
+  const vendorId = params.id;
+  const {
+    authUser,
+    showLogin,
+    setShowLogin,
+    loginError,
+    closeLogin,
+    clearLoginError,
+    logout,
+    performLogin,
+    performRegister,
+    performVendorRegister,
+    quickLogin,
+  } = useAuth();
+  const { locale, setLocale, currency, setCurrency } = usePrefs();
+  const { flash, show, clear } = useFlash();
+  const [vendor, setVendor] = useState<VendorPage | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [missing, setMissing] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setMissing(false);
+    fetch(`${API_URL}/vendors/${vendorId}`)
+      .then(async (res) => {
+        if (res.status === 404) {
+          if (!cancelled) setMissing(true);
+          return null;
+        }
+        if (!res.ok) throw new Error("vendor");
+        return res.json();
+      })
+      .then((data) => {
+        if (!cancelled) setVendor(data);
+      })
+      .catch(() => {
+        if (!cancelled) setMissing(true);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [vendorId]);
+
+  const money = (amount: number) => formatMoney(amount, currency, 4.25);
+  const district = vendor ? vendorDistrict(vendor.name) : null;
+
+  return (
+    <div className="min-h-screen bg-[#09090b] text-[#f5f5f7] font-sans antialiased flex flex-col">
+      <SiteHeader
+        locale={locale}
+        currency={currency}
+        onLocale={setLocale}
+        onCurrency={setCurrency}
+        authUser={authUser}
+        onLoginClick={() => setShowLogin(true)}
+        onLogout={() => {
+          logout();
+          show("Wylogowano.", "info");
+        }}
+      />
+
+      <main className="flex-1 relative">
+        <div className="absolute inset-0 atmosphere opacity-40 pointer-events-none" />
+        <div className="relative max-w-7xl mx-auto w-full px-5 sm:px-8 py-10 sm:py-12">
+          <Link href="/katalog" className="text-xs text-zinc-400 hover:text-white transition">
+            ← {t(locale, "backToCatalog")}
+          </Link>
+
+          {loading ? (
+            <div className="mt-8 h-40 rounded-3xl skeleton" />
+          ) : missing || !vendor ? (
+            <p className="mt-8 text-sm text-zinc-400">{t(locale, "vendorMissing")}</p>
+          ) : (
+            <>
+              <div className="mt-6 mb-8">
+                <p className="text-[11px] uppercase tracking-[0.18em] text-zinc-500 font-semibold">
+                  {t(locale, "vendorLabel")}
+                </p>
+                <h1 className="mt-1 text-3xl sm:text-4xl font-semibold tracking-tight text-white">
+                  {vendor.name}
+                </h1>
+                <p className="mt-2 text-sm text-zinc-400">
+                  {district ? `${district} · ` : ""}
+                  {vendor.machine_count} {t(locale, "vendorMachines")}
+                </p>
+                {vendor.base_lat != null && vendor.base_lng != null && (
+                  <p className="mt-1 text-xs text-zinc-500">
+                    {t(locale, "vendorBase")}: {vendor.base_lat.toFixed(4)}, {vendor.base_lng.toFixed(4)}
+                  </p>
+                )}
+              </div>
+
+              {vendor.machines.length === 0 ? (
+                <p className="text-sm text-zinc-400 py-10">{t(locale, "vendorEmpty")}</p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                  {vendor.machines.map((m) => (
+                    <Link
+                      key={m.id}
+                      href={`/rezerwacja?machine=${m.id}`}
+                      className="group block rounded-2xl overflow-hidden bg-[#111113] border border-white/[0.06] hover:border-white/[0.14] transition-colors"
+                    >
+                      <div className="relative aspect-[4/3] overflow-hidden bg-[#1a1a1c]">
+                        <img
+                          src={machineImageUrl(m)}
+                          alt={m.name}
+                          className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
+                          loading="lazy"
+                        />
+                      </div>
+                      <div className="p-4">
+                        <h2 className="text-[15px] font-semibold text-white leading-snug">{m.name}</h2>
+                        <p className="mt-1.5 text-xs text-zinc-500">{m.category}</p>
+                        <p className="mt-3 text-sm font-semibold text-white">
+                          {money(m.daily_rate_net)}
+                          <span className="text-xs font-normal text-zinc-400">{t(locale, "perDay")}</span>
+                        </p>
+                        <p className="mt-3 text-xs font-semibold text-brand">{t(locale, "reserve")} →</p>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </main>
+
+      <SiteFooter locale={locale} />
+      <Toast flash={flash} onClose={clear} />
+      <LoginModal
+        open={showLogin}
+        onClose={closeLogin}
+        accounts={DEMO_ACCOUNTS}
+        error={loginError}
+        onClearError={clearLoginError}
+        onLogin={performLogin}
+        onRegister={performRegister}
+        onVendorRegister={performVendorRegister}
+        onQuickLogin={quickLogin}
+      />
+    </div>
+  );
+}
+export default function VendorStorefrontRoute() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#09090b] text-zinc-400 flex items-center justify-center text-sm">
+          Ładowanie wypożyczalni…
+        </div>
+      }
+    >
+      <VendorStorefrontPage />
+    </Suspense>
+  );
+}
