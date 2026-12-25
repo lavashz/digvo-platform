@@ -15,6 +15,7 @@ import { t, formatMoney } from "../../lib/i18n";
 import { usePrefs } from "../../lib/usePrefs";
 import Toast from "../../components/Toast";
 import { useFlash } from "../../lib/flash";
+import StarRating from "../../components/StarRating";
 
 type VendorPage = {
   id: string;
@@ -23,6 +24,9 @@ type VendorPage = {
   base_lng: number | null;
   machine_count: number;
   machines: Machine[];
+  rating_avg: number | null;
+  rating_count: number;
+  reviews: { rating: number; comment: string | null; created_at: string | null }[];
 };
 
 function vendorDistrict(name: string) {
@@ -129,6 +133,24 @@ function VendorStorefrontPage() {
                     {t(locale, "vendorBase")}: {vendor.base_lat.toFixed(4)}, {vendor.base_lng.toFixed(4)}
                   </p>
                 )}
+                <div className="mt-3 flex items-center gap-2">
+                  {vendor.rating_count ? (
+                    <>
+                      <StarRating value={Math.round(vendor.rating_avg || 0)} size="sm" />
+                      <span className="text-sm text-white">{vendor.rating_avg} / 5</span>
+                      <span className="text-sm text-zinc-500">
+                        · {vendor.rating_count}{" "}
+                        {vendor.rating_count === 1
+                          ? t(locale, "reviewOne")
+                          : vendor.rating_count < 5
+                            ? t(locale, "reviewFew")
+                            : t(locale, "reviewCount")}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-sm text-zinc-500">{t(locale, "reviewNone")}</span>
+                  )}
+                </div>
               </div>
 
               {vendor.machines.length === 0 ? (
@@ -160,6 +182,34 @@ function VendorStorefrontPage() {
                       </div>
                     </Link>
                   ))}
+                </div>
+              )}
+
+              {(vendor.reviews || []).length > 0 && (
+                <div className="mt-10">
+                  <h2 className="text-lg font-semibold text-white">{t(locale, "reviewListTitle")}</h2>
+                  <div className="mt-4 space-y-3">
+                    {(vendor.reviews || []).map((review, index) => (
+                      <div
+                        key={`${review.created_at || "review"}-${index}`}
+                        className="rounded-2xl border border-white/[0.06] bg-[#111113] p-4"
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <StarRating value={review.rating} size="sm" />
+                          {review.created_at ? (
+                            <span className="text-xs text-zinc-500">
+                              {new Date(review.created_at).toLocaleDateString(
+                                locale === "en" ? "en-GB" : "pl-PL"
+                              )}
+                            </span>
+                          ) : null}
+                        </div>
+                        {review.comment ? (
+                          <p className="mt-2 text-sm text-zinc-300">{review.comment}</p>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </>

@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Fragment, Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import LoginModal from "../components/LoginModal";
@@ -17,6 +17,7 @@ import { useFlash } from "../lib/flash";
 import { API_URL, authHeaders, formatApiError } from "../lib/api";
 import { machineImageUrl } from "../lib/machineImages";
 import SoftSelect from "../components/SoftSelect";
+import StarRating from "../components/StarRating";
 
 
 function MyBookingsPage() {
@@ -48,6 +49,9 @@ function MyBookingsPage() {
   const [loadError, setLoadError] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<Booking | null>(null);
   const [onlinePay, setOnlinePay] = useState(false);
+  const [reviewRating, setReviewRating] = useState<Record<string, number>>({});
+  const [reviewComment, setReviewComment] = useState<Record<string, string>>({});
+  const [reviewHover, setReviewHover] = useState<Record<string, number>>({});
 
 useEffect(() => {
   if (searchParams.get("fresh") === "1") setShowNextSteps(true);
@@ -122,6 +126,30 @@ const dismissNextSteps = () => {
         setLoadError(true);
       })
       .finally(() => setLoading(false));
+  };
+
+  const sendReview = async (bookingId: string) => {
+    if (!authUser) return;
+    const rating = reviewRating[bookingId] || 0;
+    if (rating < 1) {
+      show(t(locale, "reviewTitle"), "error");
+      return;
+    }
+    const res = await fetch(`${API_URL}/bookings/${bookingId}/review`, {
+      method: "POST",
+      headers: { ...authHeaders(authUser.token), "Content-Type": "application/json" },
+      body: JSON.stringify({
+        rating,
+        comment: reviewComment[bookingId] || "",
+      }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      show(formatApiError(data, "Nie udało się zapisać opinii."), "error");
+      return;
+    }
+    show(t(locale, "reviewThanks"), "success");
+    reloadMine();
   };
 
   const extendByDays = async (b: Booking) => {
@@ -425,7 +453,8 @@ const dismissNextSteps = () => {
                   const st = statusMeta(b.status, locale);
                   const m = machines.find((x) => x.id === b.machine_id);
                   return (
-                    <tr key={b.id} className="hover:bg-white/[0.02]">
+                    <Fragment key={b.id}>
+                    <tr className="hover:bg-white/[0.02]">
                       <td className="py-4 pl-3 pr-3 align-middle">
                         <div className="flex items-center gap-3 min-w-0">
                           <div className="w-12 h-12 rounded-xl overflow-hidden bg-[#1a1a1c] shrink-0 border border-white/[0.06]">
@@ -488,6 +517,7 @@ const dismissNextSteps = () => {
                           <span className={`px-2.5 py-1 rounded-full text-[11px] ${st.cls}`}>
                             {st.label}
                           </span>
+
                                                     {(() => {
                             const state = payCardState(b);
                             const showPayInfo =
@@ -752,6 +782,86 @@ const dismissNextSteps = () => {
                         </div>
                       </td>
                     </tr>
+                    {b.status === "COMPLETED" && (
+                      <tr>
+                        <td colSpan={7} className="px-3 pb-5">
+                          <div className="rounded-2xl border border-white/[0.08] bg-[#111113] p-4 sm:p-5">
+                            {b.review_rating ? (
+                              <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                                <div>
+                                  <p className="text-xs text-zinc-500">{t(locale, "reviewDone")}</p>
+                                  <div className="mt-1 flex items-center gap-2">
+                                    <StarRating value={b.review_rating} size="sm" />
+                                    <span className="text-sm text-white">{b.review_rating}/5</span>
+                                  </div>
+                                </div>
+                                {b.review_comment ? (
+                                  <p className="text-sm text-zinc-400 sm:border-l sm:border-white/[0.08] sm:pl-4">
+                                    {b.review_comment}
+                                  </p>
+                                ) : null}
+                              </div>
+                            ) : (
+                              <div className="flex flex-col lg:flex-row lg:items-end gap-4">
+                                <div className="min-w-[16rem]">
+                                  <p className="text-sm font-medium text-white">{t(locale, "reviewTitle")}</p>
+                                  <p className="mt-1 text-xs text-zinc-500">{t(locale, "reviewHint")}</p>
+                                  <div className="mt-3">
+                                    <StarRating
+                                      value={reviewRating[b.id] || 0}
+                                      onChange={(n) =>
+                                        setReviewRating((prev) => ({ ...prev, [b.id]: n }))
+                                      }
+                                      onHover={(n) =>
+                                        setReviewHover((prev) => ({ ...prev, [b.id]: n }))
+                                      }
+                                    />
+                                  </div>
+                                  <p className="mt-2 text-xs text-zinc-400">
+                                    {(() => {
+                                      const shown = reviewHover[b.id] || reviewRating[b.id] || 0;
+                                      if (!shown) return t(locale, "reviewPick");
+                                      return t(
+                                        locale,
+                                        (`reviewStar${shown}` as
+                                          | "reviewStar1"
+                                          | "reviewStar2"
+                                          | "reviewStar3"
+                                          | "reviewStar4"
+                                          | "reviewStar5")
+                                      );
+                                    })()}
+                                  </p>
+                                </div>
+                                <label className="block flex-1">
+                                  <textarea
+                                    value={reviewComment[b.id] || ""}
+                                    onChange={(e) =>
+                                      setReviewComment((prev) => ({
+                                        ...prev,
+                                        [b.id]: e.target.value.slice(0, 500),
+                                      }))
+                                    }
+                                    placeholder={t(locale, "reviewPlaceholder")}
+                                    rows={3}
+                                    className="w-full resize-none rounded-2xl bg-panel-2 border border-white/[0.1] focus:border-brand/60 px-4 py-3 text-sm text-white outline-none"
+                                  />
+                                </label>
+                                <button
+                                  type="button"
+                                  disabled={!reviewRating[b.id]}
+                                  onClick={() => sendReview(b.id)}
+                                  className="inline-flex justify-center bg-brand hover:bg-brand-soft disabled:opacity-40 disabled:hover:bg-brand text-black font-semibold px-5 py-2.5 rounded-full text-sm"
+                                >
+                                  {t(locale, "reviewSend")}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                    </Fragment>
                   );
                 })}
               </tbody>

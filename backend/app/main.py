@@ -20,14 +20,14 @@ from app.database import SessionLocal
 from app.models import (
     User, UserRole, Machine, OperatorProfile, TransportVehicle,
     OperatorQualification, Booking, BookingStatus, PaymentStatus,
-    UnavailabilityBlock, HandoverProtocol, Qualification, Organization, Payment, Invoice
+    UnavailabilityBlock, HandoverProtocol, Qualification, Organization, Payment, Invoice, Review
 )
 from app.schemas import (
     BookingCreate, BookingResponse, BookingQuoteResponse, BookingStatusUpdate,
     BookingScheduleUpdate, BookingPaymentUpdate,
     HandoverCreate, BlockCreate, LoginRequest, MachineCreate, MachineUpdate, TokenResponse, RegisterRequest,
     NipLookupResponse, VendorRegisterRequest,
-    WARSAW, OrganizationUpdate, ExtensionPaymentUpdate, DepositSettlementUpdate, RentalPaymentUpdate, OnlinePayConfirm, StripePayConfirm
+    WARSAW, OrganizationUpdate, ExtensionPaymentUpdate, DepositSettlementUpdate, RentalPaymentUpdate, OnlinePayConfirm, StripePayConfirm, ReviewCreate
 )
 from app.auth import verify_password, create_access_token, get_current_user, hash_password
 from datetime import timezone
@@ -828,6 +828,15 @@ def get_public_vendor(vendor_id: UUID, db: Session = Depends(get_db)):
         )
         .order_by(Machine.name.asc())
     ).scalars().unique().all()
+    reviews = db.execute(
+        select(Review)
+        .where(Review.organization_id == org.id)
+        .order_by(Review.created_at.desc())
+    ).scalars().all()
+    rating_count = len(reviews)
+    rating_avg = (
+        round(sum(r.rating for r in reviews) / rating_count, 1) if rating_count else None
+    )
     return {
         "id": str(org.id),
         "name": org.name,
@@ -835,6 +844,16 @@ def get_public_vendor(vendor_id: UUID, db: Session = Depends(get_db)):
         "base_lng": float(org.base_lng) if org.base_lng is not None else None,
         "machine_count": len(machines),
         "machines": [_public_machine(m) for m in machines],
+        "rating_avg": rating_avg,
+        "rating_count": rating_count,
+        "reviews": [
+            {
+                "rating": r.rating,
+                "comment": r.comment,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            }
+            for r in reviews[:20]
+        ],
     }
 
    
@@ -1310,6 +1329,12 @@ def list_bookings(
             **_settlement_fields(db, b),
             **_rental_fields(db, b),
             **_invoice_fields(db, b, machine),
+            "review_rating": (
+                db.execute(select(Review.rating).where(Review.booking_id == b.id)).scalar()
+            ),
+            "review_comment": (
+                db.execute(select(Review.comment).where(Review.booking_id == b.id)).scalar()
+            ),
             "protocols": [
                 {
                     "protocol_type": p.protocol_type,
@@ -1973,6 +1998,12 @@ def list_my_bookings(
             **_settlement_fields(db, b),
             **_rental_fields(db, b),
             **_invoice_fields(db, b, machine),
+            "review_rating": (
+                db.execute(select(Review.rating).where(Review.booking_id == b.id)).scalar()
+            ),
+            "review_comment": (
+                db.execute(select(Review.comment).where(Review.booking_id == b.id)).scalar()
+            ),
             "protocols": [
                 {
                     "protocol_type": p.protocol_type,
@@ -1984,6 +2015,41 @@ def list_my_bookings(
         })
     db.commit()
     return result
+
+@app.post("/bookings/{booking_id}/review")
+def create_booking_review(
+    booking_id: UUID,
+    payload: ReviewCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role != UserRole.CLIENT:
+        raise HTTPException(status_code=403, detail="Opinię może dodać tylko klient.")
+    booking = db.get(Booking, booking_id)
+    if not booking:
+        raise HTTPException(status_code=404, detail="Nie znaleziono rezerwacji.")
+    if booking.client_id != current_user.id:
+        raise HTTPException(status_code=403, detail="To nie jest Twoja rezerwacja.")
+    if booking.status != BookingStatus.COMPLETED:
+        raise HTTPException(status_code=409, detail="Opinię można dodać po zakończeniu najmu.")
+    existing = db.execute(select(Review).where(Review.booking_id == booking.id)).scalar_one_or_none()
+    if existing:
+        raise HTTPException(status_code=409, detail="Ta rezerwacja ma już opinię.")
+    machine = db.get(Machine, booking.machine_id)
+    if not machine:
+        raise HTTPException(status_code=404, detail="Nie znaleziono maszyny.")
+    comment = (payload.comment or "").strip() or None
+    review = Review(
+        booking_id=booking.id,
+        organization_id=machine.organization_id,
+        client_id=current_user.id,
+        rating=payload.rating,
+        comment=comment,
+    )
+    db.add(review)
+    db.commit()
+    return {"rating": review.rating, "comment": review.comment}
+
 
 @app.post("/machines")
 def create_machine(
