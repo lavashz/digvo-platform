@@ -26,6 +26,7 @@ import Toast from "../components/Toast";
 import { useFlash } from "../lib/flash";
 import BusyCalendar from "../components/BusyCalendar";
 import SoftSelect from "../components/SoftSelect";
+import StarRating from "../components/StarRating";
 
   
 
@@ -98,6 +99,7 @@ function BookingPage() {
   const { locale, setLocale, currency, setCurrency } = usePrefs();
   const [eurRate, setEurRate] = useState(4.25);
   const [machine, setMachine] = useState<Machine | null>(null);
+  const [vendorRating, setVendorRating] = useState<{ avg: number | null; count: number } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [startDate, setStartDate] = useState(() => {
@@ -168,6 +170,25 @@ function BookingPage() {
       })
       .catch(() => setLoadError("Nie udało się pobrać maszyny."));
   }, [machineId, locale]);
+
+  useEffect(() => {
+    if (!machine?.organization_id) {
+      setVendorRating(null);
+      return;
+    }
+    let cancelled = false;
+    fetch(`${API_URL}/vendors/${machine.organization_id}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled && d) setVendorRating({ avg: d.rating_avg ?? null, count: Number(d.rating_count) || 0 });
+      })
+      .catch(() => {
+        if (!cancelled) setVendorRating(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [machine?.organization_id]);
 
   useEffect(() => {
     if (!machine) return;
@@ -350,15 +371,31 @@ function BookingPage() {
                     <h1 className="mt-2 text-2xl font-semibold text-white tracking-tight leading-snug">
                     {machine.name}
                     </h1>
-                    <p className="mt-2 text-sm text-zinc-400">
-                      {vendor.name}
-                    </p>
+                    {machine.organization_id ? (
+                      <Link
+                        href={`/wypozyczalnia/${machine.organization_id}`}
+                        className="mt-2 inline-block text-sm text-zinc-300 hover:text-white transition"
+                      >
+                        {vendor.name}
+                      </Link>
+                    ) : (
+                      <p className="mt-2 text-sm text-zinc-400">{vendor.name}</p>
+                    )}
                     <p className="mt-1 text-xs text-zinc-500">
                       {vendor.district} · {machine.category}
                     </p>
-                    <p className="mt-1 text-xs text-emerald-400/90">
-                      {vendor.rating}
-                    </p>
+                    <div className="mt-2 flex items-center gap-2">
+                      {vendorRating?.count ? (
+                        <>
+                          <StarRating value={Math.round(vendorRating.avg || 0)} size="sm" />
+                          <span className="text-xs text-zinc-300">
+                            {vendorRating.avg} / 5 · {vendorRating.count}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-xs text-zinc-500">{t(locale, "reviewNone")}</span>
+                      )}
+                    </div>
                     <p className="mt-5 text-2xl font-semibold text-white tabular-nums">
                       {money(machine.daily_rate_net)}
                       <span className="text-sm font-normal text-zinc-500">{t(locale, "perDay")}</span>
@@ -441,6 +478,7 @@ function BookingPage() {
                         Od dnia
                         <input
                         type="date"
+                        lang={locale === "en" ? "en-GB" : "pl-PL"}
                         value={startDate}
                         onChange={(e) => {
                             const v = e.target.value;
@@ -454,6 +492,7 @@ function BookingPage() {
                         Do dnia
                         <input
                         type="date"
+                        lang={locale === "en" ? "en-GB" : "pl-PL"}
                         value={endDate}
                         min={startDate}
                         onChange={(e) => setEndDate(e.target.value)}

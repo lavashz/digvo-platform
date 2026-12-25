@@ -11,11 +11,12 @@ import { API_URL } from "../lib/api";
 import { DEMO_ACCOUNTS, VENDORS, resolveMachineVendor } from "../lib/vendors";
 import { machineImageUrl } from "../lib/machineImages";
 import type { Machine } from "../lib/types";
-import { t, formatMoney, type Locale, type Currency } from "../lib/i18n";
+import { t, formatMoney } from "../lib/i18n";
 import { usePrefs } from "../lib/usePrefs";
 import Toast from "../components/Toast";
 import { useFlash } from "../lib/flash";
 import SoftSelect from "../components/SoftSelect";
+
 
 export default function CatalogPage() {
   const {
@@ -44,6 +45,7 @@ export default function CatalogPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const { flash, show, clear } = useFlash();
 
   useEffect(() => {
@@ -103,13 +105,12 @@ export default function CatalogPage() {
   }, [fromDate, toDate, reloadTick]);
 
   const categories = useMemo(() => {
-    const unique = Array.from(new Set(machines.map((m) => m.category)));
+     const unique = Array.from(new Set(machines.map((m) => m.category)));
     return ["ALL", ...unique];
   }, [machines]);
 
   const filtered = useMemo(() => {
     let list = machines.filter((m) => {
-      if ((m.name || "").toLowerCase().startsWith("test machine")) return false;
       const vendor = resolveMachineVendor(m);
       const matchesVendor = vendorFilter === "ALL" || vendor.id === vendorFilter;
       const matchesCategory =
@@ -140,6 +141,89 @@ export default function CatalogPage() {
   }, [machines, vendorFilter, categoryFilter, searchQuery, sortBy]);
 
   const money = (amount: number) => formatMoney(amount, currency, eurRate);
+  const activeFilterCount =
+    (vendorFilter !== "ALL" ? 1 : 0) +
+    (categoryFilter !== "ALL" ? 1 : 0) +
+    (sortBy !== "DEFAULT" ? 1 : 0);
+
+  const filterFields = (
+    <>
+      <label className="block">
+        <span className="block text-[11px] text-zinc-500 mb-1.5 px-1">Dostawca</span>
+        <SoftSelect
+          ariaLabel="Dostawca"
+          value={vendorFilter}
+          onChange={setVendorFilter}
+          options={[
+            { value: "ALL", label: t(locale, "allVendors") },
+            ...Object.values(VENDORS).map((v) => ({
+              value: v.id,
+              label: v.shortName,
+            })),
+          ]}
+        />
+      </label>
+      <label className="block">
+        <span className="block text-[11px] text-zinc-500 mb-1.5 px-1">Kategoria</span>
+        <SoftSelect
+          ariaLabel="Kategoria"
+          value={categoryFilter}
+          onChange={setCategoryFilter}
+          options={Array.from(new Set([...categories, categoryFilter])).map((c) => ({
+            value: c,
+            label: c === "ALL" ? t(locale, "allCategories") : c,
+          }))}
+        />
+      </label>
+      <label className="block">
+        <span className="block text-[11px] text-zinc-500 mb-1.5 px-1">{t(locale, "sortBy")}</span>
+        <SoftSelect
+          ariaLabel={t(locale, "sortBy")}
+          value={sortBy}
+          onChange={(v) => setSortBy(v as "DEFAULT" | "PRICE_ASC" | "PRICE_DESC" | "NAME")}
+          options={[
+            { value: "DEFAULT", label: t(locale, "sortDefault") },
+            { value: "PRICE_ASC", label: t(locale, "sortPriceAsc") },
+            { value: "PRICE_DESC", label: t(locale, "sortPriceDesc") },
+            { value: "NAME", label: t(locale, "sortNameAsc") },
+          ]}
+        />
+      </label>
+      <label className="block">
+        <span className="block text-[11px] text-zinc-500 mb-1.5 px-1">{t(locale, "dateFrom")}</span>
+        <input
+          type="date"
+          lang={locale === "en" ? "en-GB" : "pl-PL"}
+          value={fromDate}
+          onChange={(e) => setFromDate(e.target.value)}
+          className="w-full bg-panel-2 border border-white/[0.1] focus:border-brand/60 rounded-full px-4 py-3 text-sm text-white outline-none"
+        />
+      </label>
+      <label className="block">
+        <span className="block text-[11px] text-zinc-500 mb-1.5 px-1">{t(locale, "dateTo")}</span>
+        <input
+          type="date"
+          lang={locale === "en" ? "en-GB" : "pl-PL"}
+          value={toDate}
+          min={fromDate || undefined}
+          onChange={(e) => setToDate(e.target.value)}
+          className="w-full bg-panel-2 border border-white/[0.1] focus:border-brand/60 rounded-full px-4 py-3 text-sm text-white outline-none"
+        />
+      </label>
+      {(fromDate || toDate) && (
+        <button
+          type="button"
+          onClick={() => {
+            setFromDate("");
+            setToDate("");
+          }}
+          className="text-xs text-zinc-400 hover:text-white transition px-2 py-3"
+        >
+          {t(locale, "clearDates")}
+        </button>
+      )}
+    </>
+  );
 
   return (
     <div className="min-h-screen bg-[#09090b] text-[#f5f5f7] font-sans antialiased flex flex-col">
@@ -159,20 +243,18 @@ export default function CatalogPage() {
       <main className="flex-1 relative">
         <div className="absolute inset-0 atmosphere opacity-40 pointer-events-none" />
         <div className="relative max-w-7xl mx-auto w-full px-5 sm:px-8 py-10 sm:py-12">
-          <div className="mb-8">
-            <p className="text-[11px] uppercase tracking-[0.18em] text-zinc-500 font-semibold">
-              Digvo
-            </p>
+          <div className="mb-6">
+            <p className="text-[11px] uppercase tracking-[0.18em] text-zinc-500 font-semibold">Digvo</p>
             <h1 className="mt-1 text-3xl sm:text-4xl font-semibold tracking-tight text-white">
               {t(locale, "catalog")}
             </h1>
             <p className="mt-2 text-sm text-zinc-400">{t(locale, "fromVendors")}</p>
           </div>
 
-          <div className="flex flex-col lg:flex-row gap-3 lg:items-end mb-8">
-            <label className="block relative flex-1 max-w-xl">
-              <span className="block text-[11px] text-zinc-500 mb-1.5 px-1">Szukaj</span>
-              <span className="relative block">
+          <div className="flex flex-col gap-3 mb-5">
+            <div className="flex gap-2">
+              <label className="block relative flex-1">
+                <span className="sr-only">Szukaj</span>
                 <SearchIcon className="w-4 h-4 text-zinc-500 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="search"
@@ -181,96 +263,39 @@ export default function CatalogPage() {
                   placeholder={t(locale, "searchPlaceholder")}
                   className="w-full bg-panel-2 border border-white/[0.1] focus:border-brand/60 rounded-full pl-11 pr-4 py-3 text-sm text-white outline-none"
                 />
-              </span>
-            </label>
-            <label className="block">
-              <span className="block text-[11px] text-zinc-500 mb-1.5 px-1">Dostawca</span>
-              <SoftSelect
-                ariaLabel="Dostawca"
-                value={vendorFilter}
-                onChange={setVendorFilter}
-                options={[
-                  { value: "ALL", label: t(locale, "allVendors") },
-                  ...Object.values(VENDORS).map((v) => ({
-                    value: v.id,
-                    label: v.shortName,
-                  })),
-                ]}
-              />
-            </label>
-            <label className="block">
-              <span className="block text-[11px] text-zinc-500 mb-1.5 px-1">Kategoria</span>
-                <SoftSelect
-                  ariaLabel="Kategoria"
-                  value={categoryFilter}
-                  onChange={setCategoryFilter}
-                  options={Array.from(new Set([...categories, categoryFilter])).map((c) => ({
-                    value: c,
-                    label: c === "ALL" ? t(locale, "allCategories") : c,
-                  }))}
-                />
               </label>
-              <label className="block">
-                <span className="block text-[11px] text-zinc-500 mb-1.5 px-1">{t(locale, "sortBy")}</span>
-                <SoftSelect
-                  ariaLabel={t(locale, "sortBy")}
-                  value={sortBy}
-                  onChange={(v) =>
-                    setSortBy(v as "DEFAULT" | "PRICE_ASC" | "PRICE_DESC" | "NAME")
-                  }
-                  options={[
-                    { value: "DEFAULT", label: t(locale, "sortDefault") },
-                    { value: "PRICE_ASC", label: t(locale, "sortPriceAsc") },
-                    { value: "PRICE_DESC", label: t(locale, "sortPriceDesc") },
-                    { value: "NAME", label: t(locale, "sortNameAsc") },
-                  ]}
-                />
-              </label>
-
-            <label className="block">
-              <span className="block text-[11px] text-zinc-500 mb-1.5 px-1">{t(locale, "dateFrom")}</span>
-              <input
-                type="date"
-                value={fromDate}
-                onChange={(e) => setFromDate(e.target.value)}
-                className="bg-panel-2 border border-white/[0.1] focus:border-brand/60 rounded-full px-4 py-3 text-sm text-white outline-none"
-              />
-            </label>
-            <label className="block">
-              <span className="block text-[11px] text-zinc-500 mb-1.5 px-1">{t(locale, "dateTo")}</span>
-              <input
-                type="date"
-                value={toDate}
-                min={fromDate || undefined}
-                onChange={(e) => setToDate(e.target.value)}
-                className="bg-panel-2 border border-white/[0.1] focus:border-brand/60 rounded-full px-4 py-3 text-sm text-white outline-none"
-              />
-            </label>
-            {(fromDate || toDate) && (
               <button
                 type="button"
-                onClick={() => {
-                  setFromDate("");
-                  setToDate("");
-                }}
-                className="text-xs text-zinc-400 hover:text-white transition px-2 py-3"
+                onClick={() => setFiltersOpen((v) => !v)}
+                className="lg:hidden shrink-0 rounded-full border border-white/[0.1] bg-panel-2 px-4 py-3 text-sm text-white"
               >
-                {t(locale, "clearDates")}
+                {t(locale, "catalogFilters")}
+                {activeFilterCount > 0 ? ` · ${activeFilterCount}` : ""}
               </button>
+            </div>
+
+            <div className="hidden lg:flex lg:flex-wrap lg:items-end gap-3">{filterFields}</div>
+
+            {filtersOpen && (
+              <div className="lg:hidden rounded-3xl border border-white/[0.08] bg-[#111113] p-4 space-y-3">
+                {filterFields}
+                <button
+                  type="button"
+                  onClick={() => setFiltersOpen(false)}
+                  className="w-full bg-brand hover:bg-brand-soft text-black font-semibold rounded-full py-3 text-sm"
+                >
+                  {t(locale, "catalogShowResults")}
+                </button>
+              </div>
             )}
-
-
           </div>
-            <p className="text-[11px] text-zinc-500 mb-2">{t(locale, "dateDefaultsHint")}</p>
           <p className="text-xs text-zinc-500 mb-5">
             {filtered.length} {t(locale, "resultsOf")}
           </p>
 
           {loading ? (
             <div className="space-y-4">
-              <p className="text-sm text-zinc-400 text-center sm:text-left">
-                {t(locale, "apiWaking")}
-              </p>
+              <p className="text-sm text-zinc-400 text-center sm:text-left">{t(locale, "apiWaking")}</p>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
                 {[1, 2, 3, 4, 5, 6].map((n) => (
                   <div key={n} className="h-72 rounded-3xl skeleton" />
@@ -320,9 +345,7 @@ export default function CatalogPage() {
                               : "bg-white/10 text-zinc-300 border-white/15"
                           }`}
                         >
-                          {fromDate && toDate
-                            ? t(locale, "freeInRange")
-                            : t(locale, "setDatesFirst")}
+                          {fromDate && toDate ? t(locale, "freeInRange") : t(locale, "setDatesFirst")}
                         </span>
                         <div className="absolute bottom-3 left-3 right-3">
                           <p className="text-lg font-semibold text-white tracking-tight drop-shadow">
@@ -345,32 +368,17 @@ export default function CatalogPage() {
                           {vendor.shortName}
                         </span>
                       )}
-                      <Link href={reserveHref} className="block">
-                        <h2 className="mt-3 text-[15px] font-semibold text-white leading-snug tracking-tight line-clamp-2">
-                          {m.name}
-                        </h2>
-                        <p className="mt-1.5 text-xs text-zinc-500">
-                          {vendor.district} · {m.category}
-                        </p>
-                        <p className="mt-2 text-[11px] text-zinc-400 tabular-nums">
-                          {t(locale, "cardDeposit")}: {money(m.deposit_amount)}
-                          {" · "}
-                          {t(locale, "cardBuffer").replace(
-                            "{n}",
-                            String(m.service_buffer_hours ?? 0)
-                          )}
-                          {" · "}
-                          {t(locale, "cardTransport").replace(
-                            "{n}",
-                            String(m.transport_rate_per_km ?? 0)
-                          )}
-                          {m.udt_valid_until
-                            ? ` · ${t(locale, "cardUdt").replace("{d}", m.udt_valid_until)}`
-                            : ""}
-                        </p>
-                        <p className="mt-3 text-xs font-semibold text-brand group-hover:text-brand-soft transition">
-                          {t(locale, "reserve")} →
-                        </p>
+                      <h2 className="mt-3 text-[15px] font-semibold text-white leading-snug tracking-tight line-clamp-2">
+                        {m.name}
+                      </h2>
+                      <p className="mt-1.5 text-xs text-zinc-500">
+                        {vendor.district} · {m.category}
+                      </p>
+                      <Link
+                        href={reserveHref}
+                        className="mt-4 inline-flex items-center justify-center w-full bg-brand hover:bg-brand-soft text-black font-semibold px-4 py-2.5 rounded-full text-sm transition"
+                      >
+                        {t(locale, "reserve")}
                       </Link>
                     </div>
                   </article>
@@ -382,9 +390,7 @@ export default function CatalogPage() {
       </main>
 
       <SiteFooter locale={locale} />
-      
       <Toast flash={flash} onClose={clear} />
-
       <LoginModal
         open={showLogin}
         onClose={closeLogin}

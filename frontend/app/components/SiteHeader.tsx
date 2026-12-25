@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { AuthUser } from "../lib/types";
@@ -35,10 +35,13 @@ export default function SiteHeader({
 }: SiteHeaderProps) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [unread, setUnread] = useState(0);
+  const accountRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setMenuOpen(false);
+    setAccountOpen(false);
   }, [pathname]);
 
   useEffect(() => {
@@ -47,6 +50,15 @@ export default function SiteHeader({
       document.body.style.overflow = "";
     };
   }, [menuOpen]);
+
+  useEffect(() => {
+    if (!accountOpen) return;
+    const onDoc = (e: MouseEvent) => {
+      if (!accountRef.current?.contains(e.target as Node)) setAccountOpen(false);
+    };
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, [accountOpen]);
 
   useEffect(() => {
     if (!authUser?.token || authUser.role === "OPERATOR") {
@@ -72,6 +84,9 @@ export default function SiteHeader({
 
   const canSeeMessages =
     !!authUser && (authUser.role === "CLIENT" || authUser.role === "DISPATCHER" || authUser.role === "ADMIN");
+  const isStaff =
+    !!authUser && (authUser.role === "DISPATCHER" || authUser.role === "OPERATOR" || authUser.role === "ADMIN");
+  const navItems = NAV.filter((item) => item.href !== "/moje-rezerwacje" || !isStaff);
 
   const initials = authUser
     ? authUser.full_name
@@ -88,8 +103,8 @@ export default function SiteHeader({
       ? pathname === "/"
       : pathname === href || pathname.startsWith(href + "/");
 
-  const LocaleCurrency = ({ compact = false }: { compact?: boolean }) => (
-    <div className={`flex ${compact ? "gap-2" : "gap-2"}`}>
+  const LocaleCurrency = () => (
+    <div className="flex gap-2">
       <div className="flex bg-black/50 border border-white/[0.08] p-0.5 rounded-full">
         {(["pl", "en"] as Locale[]).map((code) => (
           <button
@@ -133,7 +148,7 @@ export default function SiteHeader({
         </Link>
 
         <nav className="hidden md:flex items-center gap-1" aria-label="Główna nawigacja">
-          {NAV.map((item) => (
+          {navItems.map((item) => (
             <Link
               key={item.href}
               href={item.href}
@@ -144,7 +159,7 @@ export default function SiteHeader({
               {t(locale, item.key)}
             </Link>
           ))}
-          {authUser && (authUser.role === "DISPATCHER" || authUser.role === "OPERATOR" || authUser.role === "ADMIN") && (
+          {isStaff && (
             <Link
               href="/panel"
               className={`px-3.5 py-1.5 rounded-full text-[13px] font-medium transition ${
@@ -156,9 +171,11 @@ export default function SiteHeader({
           )}
         </nav>
         <div className="flex items-center gap-2">
-          <div className="hidden sm:block">
-            <LocaleCurrency />
-          </div>
+          {!authUser && (
+            <div className="hidden sm:block">
+              <LocaleCurrency />
+            </div>
+          )}
           {canSeeMessages && (
             <Link
               href="/wiadomosci"
@@ -175,13 +192,19 @@ export default function SiteHeader({
             </Link>
           )}
           {authUser ? (
-            <div className="flex items-center gap-2">
+            <div className="relative flex items-center gap-2" ref={accountRef}>
               <span className="hidden lg:inline text-xs text-zinc-400 max-w-[10rem] truncate">
                 {authUser.full_name}
               </span>
-              <span className="w-8 h-8 rounded-full bg-brand text-black text-xs font-bold flex items-center justify-center">
+              <button
+                type="button"
+                onClick={() => setAccountOpen((v) => !v)}
+                className="w-8 h-8 rounded-full bg-brand text-black text-xs font-bold flex items-center justify-center"
+                aria-label="Konto"
+                aria-expanded={accountOpen}
+              >
                 {initials}
-              </span>
+              </button>
               <button
                 type="button"
                 onClick={onLogout}
@@ -190,6 +213,13 @@ export default function SiteHeader({
               >
                 <LogoutIcon className="w-4 h-4" />
               </button>
+              {accountOpen && (
+                <div className="absolute right-0 top-11 z-50 w-56 rounded-2xl border border-white/[0.1] bg-[#121214] p-3 shadow-2xl shadow-black/50">
+                  <p className="px-1 text-xs text-zinc-400 truncate">{authUser.full_name}</p>
+                  <p className="mt-3 mb-2 px-1 text-[11px] uppercase tracking-wider text-zinc-500">Język / waluta</p>
+                  <LocaleCurrency />
+                </div>
+              )}
             </div>
           ) : (
             <button
@@ -235,7 +265,7 @@ export default function SiteHeader({
       >
         <div className="min-h-0 overflow-hidden">
           <nav className="max-w-7xl mx-auto px-4 py-4 flex flex-col gap-1" aria-label="Menu mobilne">
-            {NAV.map((item) => (
+            {navItems.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
@@ -246,7 +276,7 @@ export default function SiteHeader({
                 {t(locale, item.key)}
               </Link>
             ))}
-            {authUser && (authUser.role === "DISPATCHER" || authUser.role === "OPERATOR" || authUser.role === "ADMIN") && (
+            {isStaff && (
               <Link
                 href="/panel"
                 className={`px-4 py-3 rounded-xl text-[15px] font-medium transition ${

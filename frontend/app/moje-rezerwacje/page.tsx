@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import LoginModal from "../components/LoginModal";
@@ -8,9 +8,9 @@ import SiteHeader from "../components/SiteHeader";
 import SiteFooter from "../components/SiteFooter";
 import { FileIcon } from "../components/Icons";
 import { useAuth } from "../lib/auth";
-import { DEMO_ACCOUNTS, resolveMachineVendor, statusMeta, paymentMeta } from "../lib/vendors";
+import { DEMO_ACCOUNTS, resolveMachineVendor, statusMeta } from "../lib/vendors";
 import type { Booking, Machine } from "../lib/types";
-import { t, formatMoney, type Locale, type Currency } from "../lib/i18n";
+import { t, formatMoney, type Locale } from "../lib/i18n";
 import { usePrefs } from "../lib/usePrefs";
 import Toast from "../components/Toast";
 import { useFlash } from "../lib/flash";
@@ -20,6 +20,7 @@ import SoftSelect from "../components/SoftSelect";
 import StarRating from "../components/StarRating";
 import BookingThread from "../components/BookingThread";
 
+type BookingFilter = "ALL" | "ACTIVE" | "DUE" | "DONE";
 
 function MyBookingsPage() {
   const {
@@ -54,10 +55,12 @@ function MyBookingsPage() {
   const [reviewComment, setReviewComment] = useState<Record<string, string>>({});
   const [reviewHover, setReviewHover] = useState<Record<string, number>>({});
   const [threadBooking, setThreadBooking] = useState<Booking | null>(null);
+  const [filter, setFilter] = useState<BookingFilter>("ALL");
+  const [openDetails, setOpenDetails] = useState<Record<string, boolean>>({});
 
-useEffect(() => {
-  if (searchParams.get("fresh") === "1") setShowNextSteps(true);
-}, [searchParams]);
+  useEffect(() => {
+    if (searchParams.get("fresh") === "1") setShowNextSteps(true);
+  }, [searchParams]);
 
   useEffect(() => {
     fetch(`${API_URL}/payments/config`)
@@ -66,10 +69,10 @@ useEffect(() => {
       .catch(() => setOnlinePay(false));
   }, []);
 
-const dismissNextSteps = () => {
-  setShowNextSteps(false);
-  router.replace("/moje-rezerwacje");
-};
+  const dismissNextSteps = () => {
+    setShowNextSteps(false);
+    router.replace("/moje-rezerwacje");
+  };
 
   useEffect(() => {
     fetch(`${API_URL}/machines`)
@@ -182,54 +185,6 @@ const dismissNextSteps = () => {
     }
   };
 
-  const reportTransfer = async (bookingId: string) => {
-    if (!authUser) return;
-    const res = await fetch(`${API_URL}/bookings/${bookingId}/payment`, {
-      method: "PATCH",
-      headers: authHeaders(authUser.token),
-      body: JSON.stringify({ payment_status: "TRANSFER_REPORTED" }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      show(formatApiError(data.detail, "Nie udało się zgłosić przelewu."), "error");
-      return;
-    }
-    show("Zgłoszono przelew kaucji.", "success");
-    reloadMine();
-  };
-
-  const reportExtension = async (bookingId: string) => {
-    if (!authUser) return;
-    const res = await fetch(`${API_URL}/bookings/${bookingId}/extension-payment`, {
-      method: "PATCH",
-      headers: authHeaders(authUser.token),
-      body: JSON.stringify({ status: "REPORTED" }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok) {
-      show(t(locale, "extensionHintReported"));
-      reloadMine();
-    } else {
-      show(formatApiError(data.detail, t(locale, "extendFail")), "error");
-    }
-  };
-
-  const reportRental = async (bookingId: string) => {
-    if (!authUser) return;
-    const res = await fetch(`${API_URL}/bookings/${bookingId}/rental-payment`, {
-      method: "PATCH",
-      headers: authHeaders(authUser.token),
-      body: JSON.stringify({ status: "REPORTED" }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok) {
-      show(t(locale, "rentalHintReported"));
-      reloadMine();
-    } else {
-      show(formatApiError(data.detail, t(locale, "extendFail")), "error");
-    }
-  };
-
   const needsClientPay = (b: Booking) =>
     (b.status === "CONFIRMED" || b.status === "IN_PROGRESS" || b.status === "COMPLETED") &&
     ((!b.payment_status || b.payment_status === "AWAITING_TRANSFER") ||
@@ -238,7 +193,7 @@ const dismissNextSteps = () => {
         b.rental_status !== "CONFIRMED") ||
       b.extension_status === "DUE");
 
-    const payCardState = (b: Booking) => {
+  const payCardState = (b: Booking) => {
     if (b.deposit_settlement === "REFUNDED") return "done";
     if (b.deposit_settlement === "HELD") return "held";
     if (b.status === "CANCELLED" && b.payment_status !== "DEPOSIT_CONFIRMED") return "cancelled";
@@ -340,6 +295,24 @@ const dismissNextSteps = () => {
 
   const money = (n: number) => formatMoney(n, currency, eurRate);
 
+  const formatWhen = (iso: string, loc: Locale) =>
+    new Date(iso).toLocaleString(loc === "en" ? "en-GB" : "pl-PL", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+
+  const visible = useMemo(() => {
+    return bookings.filter((b) => {
+      if (filter === "ACTIVE") return b.status === "PENDING" || b.status === "CONFIRMED" || b.status === "IN_PROGRESS";
+      if (filter === "DUE") return needsClientPay(b);
+      if (filter === "DONE") return b.status === "COMPLETED" || b.status === "CANCELLED";
+      return true;
+    });
+  }, [bookings, filter]);
+
   return (
     <div className="min-h-screen bg-[#09090b] text-[#f5f5f7] flex flex-col">
       <SiteHeader
@@ -355,7 +328,7 @@ const dismissNextSteps = () => {
         }}
       />
 
-      <main className="flex-1 max-w-7xl mx-auto w-full px-5 sm:px-8 py-10">
+      <main className="flex-1 max-w-5xl mx-auto w-full px-5 sm:px-8 py-10">
         <h1 className="text-3xl font-semibold tracking-tight text-white">
           {t(locale, "myBookings")}
         </h1>
@@ -394,7 +367,7 @@ const dismissNextSteps = () => {
         {!ready ? (
           <div className="mt-10 space-y-3">
             {[1, 2, 3].map((n) => (
-              <div key={n} className="h-16 rounded-2xl skeleton" />
+              <div key={n} className="h-28 rounded-3xl skeleton" />
             ))}
           </div>
         ) : !authUser ? (
@@ -422,6 +395,12 @@ const dismissNextSteps = () => {
               {t(locale, "apiRetry")}
             </button>
           </div>
+        ) : loading && bookings.length === 0 ? (
+          <div className="mt-10 space-y-3">
+            {[1, 2, 3].map((n) => (
+              <div key={n} className="h-36 rounded-3xl skeleton" />
+            ))}
+          </div>
         ) : bookings.length === 0 ? (
           <div className="mt-10 rounded-3xl border border-dashed border-white/[0.12] bg-[#111113] p-10 sm:p-14 text-center">
             <p className="text-lg font-semibold text-white tracking-tight">{t(locale, "noBookings")}</p>
@@ -437,105 +416,150 @@ const dismissNextSteps = () => {
             </Link>
           </div>
         ) : (
-          <div className="mt-8 overflow-x-auto scroll-thin">
-            <table className="w-full min-w-[52rem] text-left text-sm">
-              <thead className="border-b border-white/[0.08] text-zinc-500 text-[11px] uppercase tracking-wider">
-                <tr>
-                  <th className="pb-3 pl-3 font-medium">{t(locale, "colMachine")}</th>
-                  <th className="pb-3 font-medium">{t(locale, "colTerm")}</th>
-                  <th className="pb-3 font-medium">{t(locale, "colOperator")}</th>
-                  <th className="pb-3 font-medium">{t(locale, "colDelivery")}</th>
-                  <th className="pb-3 font-medium">{t(locale, "colNet")}</th>
-                  <th className="pb-3 pr-4 font-medium">{t(locale, "colStatus")}</th>
-                  <th className="pb-3 pl-4 pr-3 font-medium text-right">{t(locale, "colActions")}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/[0.06]">
-                {bookings.map((b) => {
+          <div className="mt-8">
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  ["ALL", "bookingFilterAll"],
+                  ["ACTIVE", "bookingFilterActive"],
+                  ["DUE", "bookingFilterDue"],
+                  ["DONE", "bookingFilterDone"],
+                ] as const
+              ).map(([id, key]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setFilter(id)}
+                  className={`px-3.5 py-1.5 rounded-full text-[13px] font-medium transition ${
+                    filter === id ? "bg-white text-black" : "bg-white/[0.06] text-zinc-300 hover:text-white"
+                  }`}
+                >
+                  {t(locale, key)}
+                </button>
+              ))}
+            </div>
+
+            {visible.length === 0 ? (
+              <p className="mt-8 text-sm text-zinc-400">{t(locale, "bookingEmptyFilter")}</p>
+            ) : (
+              <div className="mt-5 space-y-3">
+                {visible.map((b) => {
                   const st = statusMeta(b.status, locale);
                   const m = machines.find((x) => x.id === b.machine_id);
+                  const state = payCardState(b);
+                  const detailsOpen = !!openDetails[b.id];
+                  const showPayInfo =
+                    state === "pending" ||
+                    state === "due" ||
+                    state === "wait" ||
+                    (b.deposit_required ?? 0) > 0 ||
+                    (b.rental_due_net ?? 0) > 0 ||
+                    !!b.invoice_number;
                   return (
-                    <Fragment key={b.id}>
-                    <tr className="hover:bg-white/[0.02]">
-                      <td className="py-4 pl-3 pr-3 align-middle">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-12 h-12 rounded-xl overflow-hidden bg-[#1a1a1c] shrink-0 border border-white/[0.06]">
-                            <img
-                              src={
-                                b.image_url ||
-                                (m ? machineImageUrl(m) : machineImageUrl({
-                                  name: b.machine_name || "",
-                                  category: b.machine_category || "",
-                                  image_url: b.image_url,
-                                }))
-                              }
-                              alt=""
-                              className="w-full h-full object-cover"
-                            />
+                    <article
+                      key={b.id}
+                      className="rounded-3xl border border-white/[0.08] bg-[#111113] p-4 sm:p-5"
+                    >
+                      <div className="flex gap-4">
+                        <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden bg-[#1a1a1c] shrink-0 border border-white/[0.06]">
+                          <img
+                            src={
+                              b.image_url ||
+                              (m
+                                ? machineImageUrl(m)
+                                : machineImageUrl({
+                                    name: b.machine_name || "",
+                                    category: b.machine_category || "",
+                                    image_url: b.image_url,
+                                  }))
+                            }
+                            alt=""
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-white text-sm sm:text-base font-semibold truncate">
+                                {machineName(b)}
+                              </p>
+                              <p className="text-xs text-zinc-500 mt-0.5 truncate">
+                                {b.organization_name ||
+                                  (m ? resolveMachineVendor(m).shortName : null) ||
+                                  "—"}
+                              </p>
+                            </div>
+                            <span className={`px-2.5 py-1 rounded-full text-[11px] ${st.cls}`}>
+                              {st.label}
+                            </span>
                           </div>
-                          <div className="min-w-0">
-                            <p className="text-white text-sm font-medium truncate">{machineName(b)}</p>
-                            <p className="text-[11px] text-zinc-500 mt-0.5 truncate">
-                              {b.organization_name ||
-                                (m ? resolveMachineVendor(m).shortName : null) ||
-                                "—"}
-                            </p>
-                          </div>
+                          <p className="mt-2 text-xs text-zinc-300">
+                            {formatWhen(b.start_time, locale)}
+                            <span className="text-zinc-500"> → </span>
+                            {formatWhen(b.end_time, locale)}
+                          </p>
+                          <p className="mt-1 text-xs text-zinc-500 truncate">
+                            {b.delivery_address || t(locale, "pickupAtBase")}
+                            {b.operator_name ? ` · ${b.operator_name}` : ""}
+                          </p>
+                          <p className="mt-2 text-sm font-semibold text-white tabular-nums">
+                            {money(b.total_price_net)}
+                          </p>
                         </div>
-                      </td>
-                      <td className="py-4 pr-3 align-middle text-xs text-zinc-300">
-                        <div>
-                          {new Date(b.start_time).toLocaleString("pl-PL", {
-                            day: "2-digit",
-                            month: "2-digit",
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </div>
-                        <div className="text-zinc-500">
-                          →{" "}
-                          {new Date(b.end_time).toLocaleString("pl-PL", {
-                            day: "2-digit",
-                            month: "2-digit",
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </div>
-                      </td>
-                      <td className="py-4 pr-3 align-middle text-xs text-zinc-300">
-                        {b.operator_name || "—"}
-                      </td>
-                      <td
-                        className="py-4 pr-3 align-middle text-xs text-zinc-300 max-w-[12rem] truncate"
-                          title={b.delivery_address || t(locale, "pickupAtBase")}
->
-                          {b.delivery_address || t(locale, "pickupAtBase")}
-                      </td>
-                      <td className="py-4 pr-3 align-middle font-semibold tabular-nums">
-                        {money(b.total_price_net)}
-                      </td>
-                      <td className="py-4 pr-6 align-middle">
-                        <div className="flex flex-col gap-1.5 items-start">
-                          <span className={`px-2.5 py-1 rounded-full text-[11px] ${st.cls}`}>
-                            {st.label}
-                          </span>
+                      </div>
 
-                                                    {(() => {
-                            const state = payCardState(b);
-                            const showPayInfo =
-                              state === "pending" ||
-                              state === "due" ||
-                              state === "wait" ||
-                              (b.deposit_required ?? 0) > 0 ||
-                              (b.rental_due_net ?? 0) > 0 ||
-                              !!b.invoice_number;
-                            if (!showPayInfo) return null;
-                            return (
-                              <div className="mt-1 w-full max-w-[16rem] rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3 text-[11px] text-zinc-400 space-y-2">
-                                <p className="text-xs font-medium text-white">
-                                  {state === "pending"
-                                    ? t(locale, "payCardPending")
-                                    : state === "due"
+                      <div className="mt-4 flex flex-wrap items-center gap-2">
+                        {onlinePay && needsClientPay(b) && (
+                          <button
+                            type="button"
+                            onClick={() => startOnlinePay(b.id)}
+                            className="inline-flex items-center text-xs font-semibold bg-brand text-black hover:bg-brand-soft px-3.5 py-2 rounded-full transition"
+                          >
+                            {t(locale, "payOnline")}
+                          </button>
+                        )}
+                        {needsClientPay(b) && (
+                          <button
+                            type="button"
+                            onClick={() => reportOpenPayments(b)}
+                            className="inline-flex items-center text-xs font-medium border border-brand/40 text-brand hover:bg-brand hover:text-black px-3.5 py-2 rounded-full transition"
+                          >
+                            {t(locale, "payReportAll")}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setThreadBooking(b)}
+                          className={`inline-flex items-center text-xs font-medium border px-3.5 py-2 rounded-full transition ${
+                            (b.unread_count || 0) > 0
+                              ? "border-brand/50 text-brand hover:bg-brand hover:text-black"
+                              : "border-white/15 text-zinc-300 hover:bg-white hover:text-black"
+                          }`}
+                        >
+                          {b.dispute_status === "OPEN"
+                            ? t(locale, "disputeButton")
+                            : t(locale, "chatButton")}
+                          {(b.unread_count || 0) > 0 ? ` · ${b.unread_count}` : ""}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOpenDetails((prev) => ({ ...prev, [b.id]: !prev[b.id] }))
+                          }
+                          className="inline-flex items-center text-xs font-medium text-zinc-400 hover:text-white px-2 py-2 transition"
+                        >
+                          {detailsOpen ? t(locale, "bookingHideDetails") : t(locale, "bookingDetails")}
+                        </button>
+                      </div>
+
+                      {detailsOpen && (
+                        <div className="mt-4 pt-4 border-t border-white/[0.08] space-y-4">
+                          {showPayInfo && (
+                            <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3 text-[12px] text-zinc-400 space-y-2">
+                              <p className="text-xs font-medium text-white">
+                                {state === "pending"
+                                  ? t(locale, "payCardPending")
+                                  : state === "due"
                                     ? t(locale, "payCardDue")
                                     : state === "wait"
                                       ? t(locale, "payCardWait")
@@ -546,173 +570,140 @@ const dismissNextSteps = () => {
                                           : b.deposit_settlement === "REFUNDED"
                                             ? t(locale, "depositSettleRefunded")
                                             : t(locale, "payCardDone")}
-                                </p>
-                                {state === "pending" ? null : (
-                                  <>
-                                    {b.deposit_payee && (
-                                      <p>
-                                        {t(locale, "depositPayTo")}:{" "}
-                                        <span className="text-zinc-200">{b.deposit_payee}</span>
-                                      </p>
-                                    )}
-                                    {b.deposit_iban && (
-                                      <button
-                                        type="button"
-                                        className="block text-left tabular-nums text-brand hover:text-brand-soft break-all"
-                                        onClick={() => {
-                                          navigator.clipboard?.writeText(b.deposit_iban || "");
-                                          show(t(locale, "depositCopyIban"), "info");
-                                        }}
-                                      >
-                                        {b.deposit_iban}
-                                      </button>
-                                    )}
-                                  </>
-                                )}
-
-                                {(b.deposit_required ?? 0) > 0 && (
-                                  <p>
-                                    {t(locale, "depositAmount")}:{" "}
-                                    <span className="tabular-nums text-zinc-200">
-                                      {money(b.deposit_required || 0)}
-                                    </span>
-                                    {" · "}
-                                    {b.payment_status === "DEPOSIT_CONFIRMED"
-                                      ? t(locale, "payLineDone")
-                                      : b.payment_status === "TRANSFER_REPORTED"
-                                        ? t(locale, "payLineWait")
-                                        : t(locale, "payLineOpen")}
-                                    {b.status !== "PENDING" &&
-                                      b.deposit_transfer_title &&
-                                      b.payment_status !== "DEPOSIT_CONFIRMED" && (
-                                        <>
-                                          {" · "}
-                                          <button
-                                            type="button"
-                                            className="text-brand hover:text-brand-soft"
-                                            onClick={() => {
-                                              navigator.clipboard?.writeText(
-                                                b.deposit_transfer_title || ""
-                                              );
-                                              show(t(locale, "depositCopyHint"), "info");
-                                            }}
-                                          >
-                                            {b.deposit_transfer_title}
-                                          </button>
-                                        </>
-                                      )}
-                                  </p>
-                                )}
-
-                                {(b.rental_due_net ?? 0) > 0 && b.status !== "CANCELLED" && (
-                                  <p>
-                                    {t(locale, "rentalDue")}:{" "}
-                                    <span className="tabular-nums text-zinc-200">
-                                      {money(b.rental_due_net || 0)}
-                                    </span>
-                                    {" · "}
-                                    {b.rental_status === "CONFIRMED"
-                                      ? t(locale, "payLineDone")
-                                      : b.rental_status === "REPORTED"
-                                        ? t(locale, "payLineWait")
-                                        : t(locale, "payLineOpen")}
-                                    {b.status !== "PENDING" &&
-                                      b.rental_transfer_title &&
-                                      b.rental_status !== "CONFIRMED" && (
-                                        <>
-                                          {" · "}
-                                          <button
-                                            type="button"
-                                            className="text-brand hover:text-brand-soft"
-                                            onClick={() => {
-                                              navigator.clipboard?.writeText(
-                                                b.rental_transfer_title || ""
-                                              );
-                                              show(t(locale, "depositCopyHint"), "info");
-                                            }}
-                                          >
-                                            {b.rental_transfer_title}
-                                          </button>
-                                        </>
-                                      )}
-                                  </p>
-                                )}
-
-                                {(b.extension_due_net ?? 0) > 0 && (
-                                  <p>
-                                    {t(locale, "extensionDue")}:{" "}
-                                    <span className="tabular-nums text-zinc-200">
-                                      {money(b.extension_due_net || 0)}
-                                    </span>
-                                    {" · "}
-                                    {b.extension_status === "REPORTED"
+                              </p>
+                              {state === "pending" ? null : (
+                                <>
+                                  {b.deposit_payee && (
+                                    <p>
+                                      {t(locale, "depositPayTo")}:{" "}
+                                      <span className="text-zinc-200">{b.deposit_payee}</span>
+                                    </p>
+                                  )}
+                                  {b.deposit_iban && (
+                                    <button
+                                      type="button"
+                                      className="block text-left tabular-nums text-brand hover:text-brand-soft break-all"
+                                      onClick={() => {
+                                        navigator.clipboard?.writeText(b.deposit_iban || "");
+                                        show(t(locale, "depositCopyIban"), "info");
+                                      }}
+                                    >
+                                      {b.deposit_iban}
+                                    </button>
+                                  )}
+                                </>
+                              )}
+                              {(b.deposit_required ?? 0) > 0 && (
+                                <p>
+                                  {t(locale, "depositAmount")}:{" "}
+                                  <span className="tabular-nums text-zinc-200">
+                                    {money(b.deposit_required || 0)}
+                                  </span>
+                                  {" · "}
+                                  {b.payment_status === "DEPOSIT_CONFIRMED"
+                                    ? t(locale, "payLineDone")
+                                    : b.payment_status === "TRANSFER_REPORTED"
                                       ? t(locale, "payLineWait")
                                       : t(locale, "payLineOpen")}
-                                    {b.extension_transfer_title && (
+                                  {b.status !== "PENDING" &&
+                                    b.deposit_transfer_title &&
+                                    b.payment_status !== "DEPOSIT_CONFIRMED" && (
                                       <>
                                         {" · "}
                                         <button
                                           type="button"
                                           className="text-brand hover:text-brand-soft"
                                           onClick={() => {
-                                            navigator.clipboard?.writeText(
-                                              b.extension_transfer_title || ""
-                                            );
+                                            navigator.clipboard?.writeText(b.deposit_transfer_title || "");
                                             show(t(locale, "depositCopyHint"), "info");
                                           }}
                                         >
-                                          {b.extension_transfer_title}
+                                          {b.deposit_transfer_title}
                                         </button>
                                       </>
                                     )}
-                                  </p>
-                                )}
-                                {b.invoice_number && (
-                                  <p>
-                                    {b.invoice_status === "ISSUED"
-                                      ? t(locale, "invoiceIssued")
-                                      : b.invoice_status === "CORRECTED"
-                                        ? t(locale, "invoiceCorrected")
-                                        : t(locale, "invoiceDraft")}
-                                    {": "}
-                                    <span className="text-zinc-200">{b.invoice_number}</span>
-                                    {" · "}
-                                    <span className="tabular-nums text-zinc-200">
-                                      {money(b.invoice_amount_net || 0)}
-                                    </span>
-                                  </p>
-                                )}
-                                {(b.status === "COMPLETED" || b.status === "CANCELLED") &&
-                                  b.payment_status === "DEPOSIT_CONFIRMED" &&
-                                  !b.deposit_settlement && (
-                                    <p>{t(locale, "depositSettlePending")}</p>
+                                </p>
+                              )}
+                              {(b.rental_due_net ?? 0) > 0 && b.status !== "CANCELLED" && (
+                                <p>
+                                  {t(locale, "rentalDue")}:{" "}
+                                  <span className="tabular-nums text-zinc-200">
+                                    {money(b.rental_due_net || 0)}
+                                  </span>
+                                  {" · "}
+                                  {b.rental_status === "CONFIRMED"
+                                    ? t(locale, "payLineDone")
+                                    : b.rental_status === "REPORTED"
+                                      ? t(locale, "payLineWait")
+                                      : t(locale, "payLineOpen")}
+                                  {b.status !== "PENDING" &&
+                                    b.rental_transfer_title &&
+                                    b.rental_status !== "CONFIRMED" && (
+                                      <>
+                                        {" · "}
+                                        <button
+                                          type="button"
+                                          className="text-brand hover:text-brand-soft"
+                                          onClick={() => {
+                                            navigator.clipboard?.writeText(b.rental_transfer_title || "");
+                                            show(t(locale, "depositCopyHint"), "info");
+                                          }}
+                                        >
+                                          {b.rental_transfer_title}
+                                        </button>
+                                      </>
+                                    )}
+                                </p>
+                              )}
+                              {(b.extension_due_net ?? 0) > 0 && (
+                                <p>
+                                  {t(locale, "extensionDue")}:{" "}
+                                  <span className="tabular-nums text-zinc-200">
+                                    {money(b.extension_due_net || 0)}
+                                  </span>
+                                  {" · "}
+                                  {b.extension_status === "REPORTED"
+                                    ? t(locale, "payLineWait")
+                                    : t(locale, "payLineOpen")}
+                                  {b.extension_transfer_title && (
+                                    <>
+                                      {" · "}
+                                      <button
+                                        type="button"
+                                        className="text-brand hover:text-brand-soft"
+                                        onClick={() => {
+                                          navigator.clipboard?.writeText(b.extension_transfer_title || "");
+                                          show(t(locale, "depositCopyHint"), "info");
+                                        }}
+                                      >
+                                        {b.extension_transfer_title}
+                                      </button>
+                                    </>
                                   )}
-                              </div>
-                            );
-                          })()}
-                        </div>
-                      </td>
-                      <td className="py-4 pl-4 pr-3 align-middle text-right">
-                        <div className="flex flex-col items-end gap-1.5">
-                          {needsClientPay(b) && (
-                            <button
-                              type="button"
-                              onClick={() => reportOpenPayments(b)}
-                              className="inline-flex items-center text-xs font-medium border border-brand/40 text-brand hover:bg-brand hover:text-black px-3 py-1.5 rounded-full transition"
-                            >
-                              {t(locale, "payReportAll")}
-                            </button>
+                                </p>
+                              )}
+                              {b.invoice_number && (
+                                <p>
+                                  {b.invoice_status === "ISSUED"
+                                    ? t(locale, "invoiceIssued")
+                                    : b.invoice_status === "CORRECTED"
+                                      ? t(locale, "invoiceCorrected")
+                                      : t(locale, "invoiceDraft")}
+                                  {": "}
+                                  <span className="text-zinc-200">{b.invoice_number}</span>
+                                  {" · "}
+                                  <span className="tabular-nums text-zinc-200">
+                                    {money(b.invoice_amount_net || 0)}
+                                  </span>
+                                </p>
+                              )}
+                              {(b.status === "COMPLETED" || b.status === "CANCELLED") &&
+                                b.payment_status === "DEPOSIT_CONFIRMED" &&
+                                !b.deposit_settlement && <p>{t(locale, "depositSettlePending")}</p>}
+                            </div>
                           )}
-                          {onlinePay && needsClientPay(b) && (
-                            <button
-                              type="button"
-                              onClick={() => startOnlinePay(b.id)}
-                              className="inline-flex items-center text-xs font-medium bg-brand text-black hover:bg-brand-soft px-3 py-1.5 rounded-full transition"
-                            >
-                              {t(locale, "payOnline")}
-                            </button>
-                          )}
-                          <div className="inline-flex flex-wrap justify-end items-center gap-1.5">
+
+                          <div className="flex flex-wrap items-center gap-2">
                             {(b.status === "CONFIRMED" || b.status === "IN_PROGRESS") && (
                               <>
                                 <div className="w-[6.75rem] shrink-0">
@@ -741,7 +732,6 @@ const dismissNextSteps = () => {
                                 </button>
                               </>
                             )}
-
                             {(b.status === "CONFIRMED" || b.status === "PENDING") && (
                               <button
                                 type="button"
@@ -751,22 +741,6 @@ const dismissNextSteps = () => {
                                 {t(locale, "cancelBooking")}
                               </button>
                             )}
-                            
-                            <button
-                              type="button"
-                              onClick={() => setThreadBooking(b)}
-                              className={`inline-flex items-center text-xs font-medium border px-3 py-1.5 rounded-full transition ${
-                                (b.unread_count || 0) > 0
-                                  ? "border-brand/50 text-brand hover:bg-brand hover:text-black"
-                                  : "border-white/15 text-zinc-300 hover:bg-white hover:text-black"
-                              }`}
-                            >
-                              {b.dispute_status === "OPEN"
-                                ? t(locale, "disputeButton")
-                                : t(locale, "chatButton")}
-                              {(b.unread_count || 0) > 0 ? ` · ${b.unread_count}` : ""}
-                            </button>
-
                             <a
                               href={`${API_URL}/bookings/${b.id}/pdf`}
                               target="_blank"
@@ -787,150 +761,142 @@ const dismissNextSteps = () => {
                             )}
                           </div>
                         </div>
-                      </td>
-                    </tr>
-                    {b.status === "COMPLETED" && (
-                      <tr>
-                        <td colSpan={7} className="px-3 pb-5">
-                          <div className="rounded-2xl border border-white/[0.08] bg-[#111113] p-4 sm:p-5">
-                            {b.review_rating ? (
-                              <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-                                <div>
-                                  <p className="text-xs text-zinc-500">{t(locale, "reviewDone")}</p>
-                                  <div className="mt-1 flex items-center gap-2">
-                                    <StarRating value={b.review_rating} size="sm" />
-                                    <span className="text-sm text-white">{b.review_rating}/5</span>
-                                  </div>
+                      )}
+
+                      {b.status === "COMPLETED" && (
+                        <div className="mt-4 rounded-2xl border border-white/[0.08] bg-black/20 p-4">
+                          {b.review_rating ? (
+                            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                              <div>
+                                <p className="text-xs text-zinc-500">{t(locale, "reviewDone")}</p>
+                                <div className="mt-1 flex items-center gap-2">
+                                  <StarRating value={b.review_rating} size="sm" />
+                                  <span className="text-sm text-white">{b.review_rating}/5</span>
                                 </div>
-                                {b.review_comment ? (
-                                  <p className="text-sm text-zinc-400 sm:border-l sm:border-white/[0.08] sm:pl-4">
-                                    {b.review_comment}
-                                  </p>
-                                ) : null}
                               </div>
-                            ) : (
-                              <div className="flex flex-col lg:flex-row lg:items-end gap-4">
-                                <div className="min-w-[16rem]">
-                                  <p className="text-sm font-medium text-white">{t(locale, "reviewTitle")}</p>
-                                  <p className="mt-1 text-xs text-zinc-500">{t(locale, "reviewHint")}</p>
-                                  <div className="mt-3">
-                                    <StarRating
-                                      value={reviewRating[b.id] || 0}
-                                      onChange={(n) =>
-                                        setReviewRating((prev) => ({ ...prev, [b.id]: n }))
-                                      }
-                                      onHover={(n) =>
-                                        setReviewHover((prev) => ({ ...prev, [b.id]: n }))
-                                      }
-                                    />
-                                  </div>
-                                  <p className="mt-2 text-xs text-zinc-400">
-                                    {(() => {
-                                      const shown = reviewHover[b.id] || reviewRating[b.id] || 0;
-                                      if (!shown) return t(locale, "reviewPick");
-                                      return t(
-                                        locale,
-                                        (`reviewStar${shown}` as
-                                          | "reviewStar1"
-                                          | "reviewStar2"
-                                          | "reviewStar3"
-                                          | "reviewStar4"
-                                          | "reviewStar5")
-                                      );
-                                    })()}
-                                  </p>
-                                </div>
-                                <label className="block flex-1">
-                                  <textarea
-                                    value={reviewComment[b.id] || ""}
-                                    onChange={(e) =>
-                                      setReviewComment((prev) => ({
-                                        ...prev,
-                                        [b.id]: e.target.value.slice(0, 500),
-                                      }))
+                              {b.review_comment ? (
+                                <p className="text-sm text-zinc-400 sm:border-l sm:border-white/[0.08] sm:pl-4">
+                                  {b.review_comment}
+                                </p>
+                              ) : null}
+                            </div>
+                          ) : (
+                            <div className="flex flex-col lg:flex-row lg:items-end gap-4">
+                              <div className="min-w-[16rem]">
+                                <p className="text-sm font-medium text-white">{t(locale, "reviewTitle")}</p>
+                                <p className="mt-1 text-xs text-zinc-500">{t(locale, "reviewHint")}</p>
+                                <div className="mt-3">
+                                  <StarRating
+                                    value={reviewRating[b.id] || 0}
+                                    onChange={(n) =>
+                                      setReviewRating((prev) => ({ ...prev, [b.id]: n }))
                                     }
-                                    placeholder={t(locale, "reviewPlaceholder")}
-                                    rows={3}
-                                    className="w-full resize-none rounded-2xl bg-panel-2 border border-white/[0.1] focus:border-brand/60 px-4 py-3 text-sm text-white outline-none"
+                                    onHover={(n) =>
+                                      setReviewHover((prev) => ({ ...prev, [b.id]: n }))
+                                    }
                                   />
-                                </label>
-                                <button
-                                  type="button"
-                                  disabled={!reviewRating[b.id]}
-                                  onClick={() => sendReview(b.id)}
-                                  className="inline-flex justify-center bg-brand hover:bg-brand-soft disabled:opacity-40 disabled:hover:bg-brand text-black font-semibold px-5 py-2.5 rounded-full text-sm"
-                                >
-                                  {t(locale, "reviewSend")}
-                                </button>
+                                </div>
+                                <p className="mt-2 text-xs text-zinc-400">
+                                  {(() => {
+                                    const shown = reviewHover[b.id] || reviewRating[b.id] || 0;
+                                    if (!shown) return t(locale, "reviewPick");
+                                    return t(
+                                      locale,
+                                      (`reviewStar${shown}` as
+                                        | "reviewStar1"
+                                        | "reviewStar2"
+                                        | "reviewStar3"
+                                        | "reviewStar4"
+                                        | "reviewStar5")
+                                    );
+                                  })()}
+                                </p>
                               </div>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    )}
-                    </Fragment>
+                              <label className="block flex-1">
+                                <textarea
+                                  value={reviewComment[b.id] || ""}
+                                  onChange={(e) =>
+                                    setReviewComment((prev) => ({
+                                      ...prev,
+                                      [b.id]: e.target.value.slice(0, 500),
+                                    }))
+                                  }
+                                  placeholder={t(locale, "reviewPlaceholder")}
+                                  rows={3}
+                                  className="w-full resize-none rounded-2xl bg-panel-2 border border-white/[0.1] focus:border-brand/60 px-4 py-3 text-sm text-white outline-none"
+                                />
+                              </label>
+                              <button
+                                type="button"
+                                disabled={!reviewRating[b.id]}
+                                onClick={() => sendReview(b.id)}
+                                className="inline-flex justify-center bg-brand hover:bg-brand-soft disabled:opacity-40 disabled:hover:bg-brand text-black font-semibold px-5 py-2.5 rounded-full text-sm"
+                              >
+                                {t(locale, "reviewSend")}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </article>
                   );
                 })}
-              </tbody>
-            </table>
+              </div>
+            )}
           </div>
         )}
       </main>
 
       <SiteFooter locale={locale} />
-        <Toast flash={flash} onClose={clear} />
-        {cancelTarget && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-5">
-            <button
-              type="button"
-              aria-label="Zamknij"
-              className="absolute inset-0 bg-black/70 backdrop-blur-sm"
-              onClick={() => setCancelTarget(null)}
-            />
-            <div className="relative w-full max-w-sm rounded-3xl border border-white/[0.1] bg-[#121214] p-6 shadow-2xl shadow-black/60">
-              <p className="text-[11px] uppercase tracking-wide text-zinc-500">
-                {t(locale, "cancelModalEyebrow")}
-              </p>
-              <h3 className="mt-2 text-lg font-semibold text-white leading-snug">
-                {t(locale, "cancelConfirm")}
-              </h3>
-              <p className="mt-1 text-sm text-zinc-300">
-                {machineName(cancelTarget)}
-              </p>
-              <p className="mt-2 text-sm text-zinc-400">
-                {t(locale, "cancelModalBody")}
-              </p>
-              <div className="mt-5 flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setCancelTarget(null)}
-                  className="flex-1 border border-white/15 text-zinc-300 font-medium rounded-full py-3 text-sm hover:bg-white/[0.06] transition"
-                >
-                  {t(locale, "cancelModalKeep")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => cancelBooking(cancelTarget.id)}
-                  className="flex-[1.2] bg-rose-500 hover:bg-rose-400 text-white font-semibold rounded-full py-3 text-sm transition"
-                >
-                  {t(locale, "cancelModalConfirm")}
-                </button>
-              </div>
+      <Toast flash={flash} onClose={clear} />
+      {cancelTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-5">
+          <button
+            type="button"
+            aria-label="Zamknij"
+            className="absolute inset-0 bg-black/70 backdrop-blur-sm"
+            onClick={() => setCancelTarget(null)}
+          />
+          <div className="relative w-full max-w-sm rounded-3xl border border-white/[0.1] bg-[#121214] p-6 shadow-2xl shadow-black/60">
+            <p className="text-[11px] uppercase tracking-wide text-zinc-500">
+              {t(locale, "cancelModalEyebrow")}
+            </p>
+            <h3 className="mt-2 text-lg font-semibold text-white leading-snug">
+              {t(locale, "cancelConfirm")}
+            </h3>
+            <p className="mt-1 text-sm text-zinc-300">{machineName(cancelTarget)}</p>
+            <p className="mt-2 text-sm text-zinc-400">{t(locale, "cancelModalBody")}</p>
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setCancelTarget(null)}
+                className="flex-1 border border-white/15 text-zinc-300 font-medium rounded-full py-3 text-sm hover:bg-white/[0.06] transition"
+              >
+                {t(locale, "cancelModalKeep")}
+              </button>
+              <button
+                type="button"
+                onClick={() => cancelBooking(cancelTarget.id)}
+                className="flex-[1.2] bg-rose-500 hover:bg-rose-400 text-white font-semibold rounded-full py-3 text-sm transition"
+              >
+                {t(locale, "cancelModalConfirm")}
+              </button>
             </div>
           </div>
-        )}
-        {threadBooking && authUser && (
-          <BookingThread
-            bookingId={threadBooking.id}
-            machineName={threadBooking.machine_name || ""}
-            counterpart={threadBooking.organization_name || ""}
-            bookingStatus={threadBooking.status}
-            token={authUser.token}
-            locale={locale}
-            onClose={() => setThreadBooking(null)}
-            onChanged={reloadMine}
-          />
-        )}
+        </div>
+      )}
+      {threadBooking && authUser && (
+        <BookingThread
+          bookingId={threadBooking.id}
+          machineName={threadBooking.machine_name || ""}
+          counterpart={threadBooking.organization_name || ""}
+          bookingStatus={threadBooking.status}
+          token={authUser.token}
+          locale={locale}
+          onClose={() => setThreadBooking(null)}
+          onChanged={reloadMine}
+        />
+      )}
       <LoginModal
         open={showLogin}
         onClose={closeLogin}

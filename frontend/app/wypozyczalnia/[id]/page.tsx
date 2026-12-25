@@ -88,6 +88,19 @@ function VendorStorefrontPage() {
 
   const money = (amount: number) => formatMoney(amount, currency, 4.25);
   const district = vendor ? vendorDistrict(vendor.name) : null;
+  const publicMachines = vendor?.machines || [];  const machineCount = publicMachines.length;
+  const machineWord =
+    locale === "en"
+      ? machineCount === 1
+        ? t(locale, "vendorMachineOne")
+        : t(locale, "vendorMachines")
+      : machineCount === 1
+        ? t(locale, "vendorMachineOne")
+        : machineCount % 10 >= 2 &&
+            machineCount % 10 <= 4 &&
+            (machineCount % 100 < 12 || machineCount % 100 > 14)
+          ? t(locale, "vendorMachineFew")
+          : t(locale, "vendorMachines");
 
   return (
     <div className="min-h-screen bg-[#09090b] text-[#f5f5f7] font-sans antialiased flex flex-col">
@@ -126,13 +139,8 @@ function VendorStorefrontPage() {
                 </h1>
                 <p className="mt-2 text-sm text-zinc-400">
                   {district ? `${district} · ` : ""}
-                  {vendor.machine_count} {t(locale, "vendorMachines")}
+                  {machineCount} {machineWord}
                 </p>
-                {vendor.base_lat != null && vendor.base_lng != null && (
-                  <p className="mt-1 text-xs text-zinc-500">
-                    {t(locale, "vendorBase")}: {vendor.base_lat.toFixed(4)}, {vendor.base_lng.toFixed(4)}
-                  </p>
-                )}
                 <div className="mt-3 flex items-center gap-2">
                   {vendor.rating_count ? (
                     <>
@@ -153,11 +161,11 @@ function VendorStorefrontPage() {
                 </div>
               </div>
 
-              {vendor.machines.length === 0 ? (
+              {publicMachines.length === 0 ? (
                 <p className="text-sm text-zinc-400 py-10">{t(locale, "vendorEmpty")}</p>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                  {vendor.machines.map((m) => (
+                  {publicMachines.map((m) => (
                     <Link
                       key={m.id}
                       href={`/rezerwacja?machine=${m.id}`}
@@ -178,7 +186,9 @@ function VendorStorefrontPage() {
                           {money(m.daily_rate_net)}
                           <span className="text-xs font-normal text-zinc-400">{t(locale, "perDay")}</span>
                         </p>
-                        <p className="mt-3 text-xs font-semibold text-brand">{t(locale, "reserve")} →</p>
+                        <span className="mt-4 inline-flex items-center justify-center w-full bg-brand text-black font-semibold px-4 py-2.5 rounded-full text-sm">
+                          {t(locale, "reserve")}
+                        </span>
                       </div>
                     </Link>
                   ))}

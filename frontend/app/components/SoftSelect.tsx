@@ -59,7 +59,7 @@ export default function SoftSelect({
         }
       >
         <span className="truncate text-left">{current?.label ?? "—"}</span>
-        <span className={`text-zinc-500 text-[10px] transition ${open ? "rotate-180" : ""}`}>▼</span>
+        <span className={`text-zinc-500 text-xs transition ${open ? "rotate-180" : ""}`}>▾</span>
       </button>
       {open && (
         <ul

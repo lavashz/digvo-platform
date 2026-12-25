@@ -165,7 +165,7 @@ export default function HomePage() {
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black via-black/40 to-transparent" />
                 <div className="absolute inset-x-0 bottom-0 p-4">
-                  <p className="text-white font-semibold text-base sm:text-lg tracking-tight">
+                  <p className="text-white font-semibold text-[13px] sm:text-lg tracking-tight leading-tight">
                     {cat.label}
                   </p>
                   <p className="mt-1 text-[11px] text-brand font-medium opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition">

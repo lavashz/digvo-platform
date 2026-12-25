@@ -384,21 +384,9 @@ export default function FleetGantt({
           </h2>
           <p className="text-xs text-zinc-500 mt-0.5 capitalize">{title}</p>
           <p className="text-[11px] text-zinc-400 mt-2 leading-relaxed">
-            {viewMode === "week" ? (
-              <>
-                <span className="text-zinc-300">Wiersz = maszyna</span>
-                {" · "}
-                <span className="text-zinc-300">kolumna = dzień</span>
-                {" · "}
-                żółty blok = rezerwacja (godziny na etykiecie). Kliknij dzień albo
-                blok → widok godzinowy.
-              </>
-            ) : (
-              <>
-                Widok dnia: oś pozioma to godziny 0–24. Przeciągnij blok, żeby
-                zmienić czas (co 30 min) albo maszynę.
-              </>
-            )}
+            {viewMode === "week"
+              ? "Żółty blok to rezerwacja. Kliknij dzień albo blok, żeby zobaczyć godziny."
+              : "Przeciągnij blok, żeby zmienić godzinę albo maszynę."}
           </p>
           {preview && (
             <p className="text-xs text-brand mt-1.5 font-medium tabular-nums">
@@ -690,9 +678,6 @@ export default function FleetGantt({
         </span>
         <span className="flex items-center gap-1.5">
           <span className="w-0.5 h-3 bg-rose-400" /> teraz
-        </span>
-        <span className="text-zinc-600">
-          Tydzień = które dni zajęte · Dzień = dokładne godziny i przeciąganie
         </span>
       </div>
     </div>

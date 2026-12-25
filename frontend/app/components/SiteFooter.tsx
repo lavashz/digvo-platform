@@ -2,8 +2,14 @@
 
 import Link from "next/link";
 import { t, type Locale } from "../lib/i18n";
+import { useAuth } from "../lib/auth";
 
 export default function SiteFooter({ locale }: { locale: Locale }) {
+  const { authUser } = useAuth();
+  const isStaff =
+    !!authUser &&
+    (authUser.role === "DISPATCHER" || authUser.role === "OPERATOR" || authUser.role === "ADMIN");
+
   return (
     <footer className="border-t border-white/[0.06] mt-auto">
       <div className="hazard h-1 opacity-70" />
@@ -26,9 +32,11 @@ export default function SiteFooter({ locale }: { locale: Locale }) {
           <Link href="/katalog" className="hover:text-white transition">
             {t(locale, "navCatalog")}
           </Link>
-          <Link href="/moje-rezerwacje" className="hover:text-white transition">
-            {t(locale, "navMyBookings")}
-          </Link>
+          {!isStaff && (
+            <Link href="/moje-rezerwacje" className="hover:text-white transition">
+              {t(locale, "navMyBookings")}
+            </Link>
+          )}
           <Link href="/" className="hover:text-white transition">
             {t(locale, "navHome")}
           </Link>

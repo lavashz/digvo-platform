@@ -73,7 +73,7 @@ export default function PanelPage() {
   const [editingMachineId, setEditingMachineId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Machine | null>(null);
 
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const { flash, show, clear } = useFlash();
 
   useEffect(() => {
@@ -731,7 +731,7 @@ const handleDeleteMachine = async (m: Machine) => {
 const pendingPickups = operatorJobs.filter((j) => j.nextAction === "PICKUP").length;
 const pendingReturns = operatorJobs.filter((j) => j.nextAction === "RETURN").length;
 const fleetMachines = useMemo(
-  () => machines.filter((m) => !/^test\s/i.test(m.name)),
+  () => machines,
   [machines]
 );
 
@@ -784,9 +784,9 @@ const fleetMachines = useMemo(
           </div>
         ) : !isStaff ? (
           <div className="rounded-3xl border border-white/[0.06] bg-[#111113] p-10 text-center">
-            <p className="text-sm text-zinc-400">To konto nie ma dostępu do panelu floty.</p>
-            <Link href="/katalog" className="inline-block mt-5 text-brand text-sm">
-              {t(locale, "browse")} →
+            <p className="text-sm text-zinc-400">{t(locale, "panelNoFleet")}</p>
+            <Link href="/moje-rezerwacje" className="inline-block mt-5 text-brand text-sm">
+              {t(locale, "panelBackBookings")} →
             </Link>
           </div>
         ) : authUser.role === "OPERATOR" ? (
@@ -1179,6 +1179,15 @@ const fleetMachines = useMemo(
                     })}
                 </div>
             )
+        ) : loading ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              {[1, 2, 3].map((n) => (
+                <div key={n} className="h-24 rounded-2xl skeleton" />
+              ))}
+            </div>
+            <div className="h-72 rounded-3xl skeleton" />
+          </div>
         ) : (
           <>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -1189,10 +1198,9 @@ const fleetMachines = useMemo(
               ].map((s) => (
                 <div
                   key={s.label}
-                  className="rounded-2xl border border-white/[0.06] bg-[#111113] p-5 relative overflow-hidden"
+                  className="rounded-2xl border border-white/[0.06] bg-[#111113] p-5"
                 >
-                  <div className="absolute top-0 inset-x-0 h-1 hazard opacity-80" />
-                  <p className="text-xs text-zinc-500 mt-1">{s.label}</p>
+                  <p className="text-xs text-zinc-500">{s.label}</p>
                   <p className="mt-2 text-2xl font-semibold text-white tabular-nums tracking-tight">
                     {s.value}
                   </p>
@@ -1223,11 +1231,6 @@ const fleetMachines = useMemo(
                     </button>
                   ))}
                 </div>
-                <p className="text-xs text-zinc-500">
-                  {dispatcherTab === "schedule"
-                    ? "Plan dnia: Gantt + lista zleceń"
-                    : "Dodawanie maszyn i blokady UDT / serwis"}
-                </p>
               </div>
 
               {dispatcherTab === "schedule" && (
@@ -1235,7 +1238,7 @@ const fleetMachines = useMemo(
 
             {ganttAnchor ? (
             <FleetGantt
-              machines={machines.filter((m) => !/^test\s/i.test(m.name))}
+              machines={machines}
               bookings={bookings}
               blocks={blocks}
               viewMode={ganttMode}
@@ -1503,7 +1506,7 @@ const fleetMachines = useMemo(
                 <div>
                   <h2 className="text-lg font-semibold text-white">Harmonogram</h2>
                   <p className="mt-0.5 text-[11px] text-zinc-500">
-                    Klik wiersza = wybór · Akcje = PDF / przedłuż / status w pasku.
+                    Wybierz zlecenie, żeby zobaczyć PDF, czat i zmianę statusu.
                   </p>
                 </div>
                 <div className="flex gap-3 flex-wrap items-end">
