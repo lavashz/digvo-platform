@@ -11,7 +11,7 @@ from app.mailer import (
 from datetime import datetime, timedelta
 from decimal import Decimal
 from uuid import UUID
-from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi import FastAPI, Depends, HTTPException, status, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -2519,3 +2519,46 @@ def stripe_pay_confirm(
         **_extension_fields(db, booking),
         **_invoice_fields(db, booking, machine),
     }
+    
+    
+@app.post("/payments/stripe/webhook")
+async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
+    secret = (os.getenv("STRIPE_WEBHOOK_SECRET") or "").strip()
+    if not _stripe_enabled() or not secret:
+        raise HTTPException(status_code=503, detail="Webhook Stripe nie jest skonfigurowany.")
+
+    payload = await request.body()
+    signature = request.headers.get("stripe-signature") or ""
+    try:
+        event = _stripe_client().construct_event(payload, signature, secret)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Nieprawidłowy webhook Stripe.")
+
+    if event.type not in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
+        return {"received": True}
+
+    session = event.data.object
+    if getattr(session, "payment_status", None) != "paid":
+        return {"received": True}
+
+    meta = session.metadata.to_dict() if session.metadata else {}
+    booking_id = meta.get("booking_id")
+    if not booking_id:
+        return {"received": True}
+
+    booking = db.get(Booking, UUID(str(booking_id)))
+    if not booking:
+        return {"received": True}
+    machine = db.get(Machine, booking.machine_id)
+    if not machine:
+        return {"received": True}
+
+    lines = _online_open_lines(db, booking, machine)
+    if not lines:
+        return {"received": True}
+    if int(getattr(session, "amount_total", 0) or 0) != _lines_grosze(lines):
+        raise HTTPException(status_code=409, detail="Kwota Stripe nie zgadza się z otwartą płatnością.")
+
+    _apply_online_payment(db, booking, machine, "CARD")
+    db.commit()
+    return {"received": True}
