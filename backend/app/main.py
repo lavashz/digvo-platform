@@ -960,6 +960,8 @@ def get_public_vendor(vendor_id: UUID, db: Session = Depends(get_db)):
         "name": org.name,
         "base_lat": float(org.base_lat) if org.base_lat is not None else None,
         "base_lng": float(org.base_lng) if org.base_lng is not None else None,
+        "oc_valid_until": org.oc_valid_until.isoformat() if org.oc_valid_until else None,
+        "oc_policy_url": org.oc_policy_url,
         "machine_count": len(machines),
         "machines": [_public_machine(m) for m in machines],
         "rating_avg": rating_avg,
@@ -2653,6 +2655,8 @@ def get_my_org(
         "bank_account": org.bank_account,
         "base_lat": float(org.base_lat) if org.base_lat is not None else None,
         "base_lng": float(org.base_lng) if org.base_lng is not None else None,
+        "oc_valid_until": org.oc_valid_until.isoformat() if org.oc_valid_until else None,
+        "oc_policy_url": org.oc_policy_url,
     }
 
 
@@ -2686,6 +2690,11 @@ def update_my_org(
             raise HTTPException(status_code=400, detail="Współrzędne bazy muszą być w Polsce.")
         data["base_lat"] = Decimal(str(lat_f))
         data["base_lng"] = Decimal(str(lng_f))
+    if "oc_policy_url" in data:
+        url = (data["oc_policy_url"] or "").strip()
+        if url and not (url.startswith("https://") or url.startswith("http://")):
+            raise HTTPException(status_code=400, detail="Link polisy OC musi zaczynać się od http:// albo https://.")
+        data["oc_policy_url"] = url or None
     for key, value in data.items():
         setattr(org, key, value)
     db.commit()
@@ -2697,6 +2706,8 @@ def update_my_org(
         "bank_account": org.bank_account,
         "base_lat": float(org.base_lat) if org.base_lat is not None else None,
         "base_lng": float(org.base_lng) if org.base_lng is not None else None,
+        "oc_valid_until": org.oc_valid_until.isoformat() if org.oc_valid_until else None,
+        "oc_policy_url": org.oc_policy_url,
         "message": "Zapisano dane organizacji.",
     }
     

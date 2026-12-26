@@ -27,6 +27,8 @@ type VendorPage = {
   rating_avg: number | null;
   rating_count: number;
   reviews: { rating: number; comment: string | null; created_at: string | null }[];
+  oc_valid_until: string | null;
+  oc_policy_url: string | null;
 };
 
 function vendorDistrict(name: string) {
@@ -159,7 +161,27 @@ function VendorStorefrontPage() {
                     <span className="text-sm text-zinc-500">{t(locale, "reviewNone")}</span>
                   )}
                 </div>
-              </div>
+                <p className="mt-2 text-sm text-zinc-400">
+                  {!vendor.oc_valid_until
+                    ? t(locale, "ocMissing")
+                    : vendor.oc_valid_until < new Date().toISOString().slice(0, 10)
+                      ? t(locale, "ocExpired")
+                      : `${t(locale, "ocValidUntil")} ${vendor.oc_valid_until}`}
+                  {vendor.oc_policy_url ? (
+                    <>
+                      {" · "}
+                      <a
+                        href={vendor.oc_policy_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-zinc-300 hover:text-white transition"
+                      >
+                        {t(locale, "ocPolicy")}
+                      </a>
+                    </>
+                  ) : null}
+                </p>
+                </div>
 
               {publicMachines.length === 0 ? (
                 <p className="text-sm text-zinc-400 py-10">{t(locale, "vendorEmpty")}</p>

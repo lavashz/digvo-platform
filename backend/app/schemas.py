@@ -183,6 +183,8 @@ class OrganizationUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=255)
     base_lat: Decimal | None = None
     base_lng: Decimal | None = None
+    oc_valid_until: date | None = None
+    oc_policy_url: str | None = Field(default=None, max_length=512)
     
 
 class ExtensionPaymentUpdate(BaseModel):

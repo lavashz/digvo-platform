@@ -100,6 +100,7 @@ function BookingPage() {
   const [eurRate, setEurRate] = useState(4.25);
   const [machine, setMachine] = useState<Machine | null>(null);
   const [vendorRating, setVendorRating] = useState<{ avg: number | null; count: number } | null>(null);
+  const [vendorOcUntil, setVendorOcUntil] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [startDate, setStartDate] = useState(() => {
@@ -187,10 +188,16 @@ function BookingPage() {
     fetch(`${API_URL}/vendors/${machine.organization_id}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (!cancelled && d) setVendorRating({ avg: d.rating_avg ?? null, count: Number(d.rating_count) || 0 });
+        if (!cancelled && d) {
+          setVendorRating({ avg: d.rating_avg ?? null, count: Number(d.rating_count) || 0 });
+          setVendorOcUntil(d.oc_valid_until || null);
+        }
       })
       .catch(() => {
-        if (!cancelled) setVendorRating(null);
+        if (!cancelled) {
+      setVendorRating(null);
+      setVendorOcUntil(null);
+        }
       });
     return () => {
       cancelled = true;
@@ -403,6 +410,16 @@ function BookingPage() {
                         <span className="text-xs text-zinc-500">{t(locale, "reviewNone")}</span>
                       )}
                     </div>
+                    <p className="mt-2 text-xs text-zinc-500">
+                      {!vendorOcUntil
+                        ? t(locale, "ocMissing")
+                        : vendorOcUntil < new Date().toISOString().slice(0, 10)
+                          ? t(locale, "ocExpired")
+                          : `${t(locale, "ocValidUntil")} ${vendorOcUntil}`}
+                    </p>
+                    {vendorOcUntil && endDate && vendorOcUntil < endDate ? (
+                      <p className="mt-1 text-xs text-amber-300">{t(locale, "ocEndsBeforeRental")}</p>
+                    ) : null}
                     <p className="mt-5 text-2xl font-semibold text-white tabular-nums">
                       {money(machine.daily_rate_net)}
                       <span className="text-sm font-normal text-zinc-500">{t(locale, "perDay")}</span>

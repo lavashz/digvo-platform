@@ -69,6 +69,8 @@ export default function PanelPage() {
   const [orgIban, setOrgIban] = useState("");
   const [orgLat, setOrgLat] = useState("");
   const [orgLng, setOrgLng] = useState("");
+  const [orgOcUntil, setOrgOcUntil] = useState("");
+  const [orgOcUrl, setOrgOcUrl] = useState("");
   const [mthInputs, setMthInputs] = useState<Record<string, string>>({});
   const [handoverPhotos, setHandoverPhotos] = useState<Record<string, string>>({});
   const [handoverSigs, setHandoverSigs] = useState<Record<string, string>>({});
@@ -133,6 +135,8 @@ export default function PanelPage() {
           setOrgIban(org.bank_account || "");
           setOrgLat(org.base_lat != null ? String(org.base_lat) : "");
           setOrgLng(org.base_lng != null ? String(org.base_lng) : "");
+          setOrgOcUntil(org.oc_valid_until ? String(org.oc_valid_until).slice(0, 10) : "");
+          setOrgOcUrl(org.oc_policy_url || "");
         }
         const pRes = await fetch(`${API_URL}/payouts`, { headers });
         if (pRes.ok) {
@@ -563,6 +567,8 @@ const handleSaveOrg = async (e: FormEvent) => {
         bank_account: orgIban.trim() || null,
         base_lat: orgLat.trim() ? Number(orgLat) : null,
         base_lng: orgLng.trim() ? Number(orgLng) : null,
+        oc_valid_until: orgOcUntil || null,
+        oc_policy_url: orgOcUrl.trim() || null,
       }),
     });
     const data = await res.json();
@@ -1791,6 +1797,29 @@ const fleetMachines = useMemo(
                     onChange={(e) => setOrgLng(e.target.value)}
                   />
                 </label>
+                <label className="block">
+                  <span className="block text-[11px] text-zinc-500 mb-1.5 px-1">OC ważne do</span>
+                  <input
+                    type="date"
+                    className={`${INPUT_CLS} rounded-full`}
+                    value={orgOcUntil}
+                    onChange={(e) => setOrgOcUntil(e.target.value)}
+                  />
+                </label>
+                <label className="block">
+                  <span className="block text-[11px] text-zinc-500 mb-1.5 px-1">Link do polisy OC</span>
+                  <input
+                    className={`${INPUT_CLS} rounded-full`}
+                    placeholder="https://"
+                    value={orgOcUrl}
+                    onChange={(e) => setOrgOcUrl(e.target.value)}
+                  />
+                </label>
+                {orgOcUntil && orgOcUntil < new Date().toISOString().slice(0, 10) ? (
+                  <p className="text-xs text-rose-300 px-1">OC wygasło. Klient zobaczy to na stronie wypożyczalni.</p>
+                ) : !orgOcUntil ? (
+                  <p className="text-xs text-amber-300 px-1">Brak daty OC. Klient zobaczy, że data nie jest podana.</p>
+                ) : null}
                 <button
                   type="submit"
                   className="inline-flex bg-brand hover:bg-brand-soft text-black font-semibold px-5 py-2.5 rounded-full text-sm"
