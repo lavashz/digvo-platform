@@ -373,7 +373,24 @@ export default function CatalogPage() {
               </button>
             </div>
           ) : filtered.length === 0 ? (
-            <p className="text-sm text-zinc-400 py-16 text-center">{t(locale, "noResults")}</p>
+            <div className="py-16 text-center space-y-4">
+              <p className="text-sm text-zinc-400">{t(locale, "noResults")}</p>
+              {(activeFilterCount > 0 || searchQuery.trim()) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVendorFilter("ALL");
+                    setCategoryFilter("ALL");
+                    setSortBy("DEFAULT");
+                    setRadiusKm("ALL");
+                    setSearchQuery("");
+                  }}
+                  className="inline-flex bg-brand hover:bg-brand-soft text-black font-semibold px-5 py-2.5 rounded-full text-sm"
+                >
+                  {t(locale, "catalogClearFilters")}
+                </button>
+              )}
+            </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
               {filtered.map((m) => {

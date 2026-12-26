@@ -82,6 +82,14 @@ export default function SiteHeader({
     };
   }, [authUser]);
 
+  useEffect(() => {
+    const base = document.title.replace(/^\(\d+\+?\)\s/, "");
+    document.title = unread > 0 ? `(${unread > 9 ? "9+" : unread}) ${base}` : base;
+    return () => {
+      document.title = document.title.replace(/^\(\d+\+?\)\s/, "");
+    };
+  }, [unread, pathname]);
+
   const canSeeMessages =
     !!authUser && (authUser.role === "CLIENT" || authUser.role === "DISPATCHER" || authUser.role === "ADMIN");
   const isStaff =

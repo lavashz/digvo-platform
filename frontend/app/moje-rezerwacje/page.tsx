@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import LoginModal from "../components/LoginModal";
 import SiteHeader from "../components/SiteHeader";
 import SiteFooter from "../components/SiteFooter";
-import { FileIcon } from "../components/Icons";
+import { FileIcon, SearchIcon } from "../components/Icons";
 import { useAuth } from "../lib/auth";
 import { DEMO_ACCOUNTS, resolveMachineVendor, statusMeta } from "../lib/vendors";
 import type { Booking, Machine } from "../lib/types";
@@ -56,6 +56,7 @@ function MyBookingsPage() {
   const [reviewHover, setReviewHover] = useState<Record<string, number>>({});
   const [threadBooking, setThreadBooking] = useState<Booking | null>(null);
   const [filter, setFilter] = useState<BookingFilter>("ALL");
+  const [query, setQuery] = useState("");
   const [openDetails, setOpenDetails] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
@@ -311,13 +312,21 @@ function MyBookingsPage() {
     });
 
   const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
     return bookings.filter((b) => {
-      if (filter === "ACTIVE") return b.status === "PENDING" || b.status === "CONFIRMED" || b.status === "IN_PROGRESS";
-      if (filter === "DUE") return needsClientPay(b);
-      if (filter === "DONE") return b.status === "COMPLETED" || b.status === "CANCELLED";
-      return true;
+      if (filter === "ACTIVE" && !(b.status === "PENDING" || b.status === "CONFIRMED" || b.status === "IN_PROGRESS")) {
+        return false;
+      }
+      if (filter === "DUE" && !needsClientPay(b)) return false;
+      if (filter === "DONE" && !(b.status === "COMPLETED" || b.status === "CANCELLED")) return false;
+      if (!q) return true;
+      const haystack = [machineName(b), b.organization_name, b.delivery_address, b.machine_category]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(q);
     });
-  }, [bookings, filter]);
+  }, [bookings, filter, query, machines]);
 
   return (
     <div className="min-h-screen bg-[#09090b] text-[#f5f5f7] flex flex-col">
@@ -423,7 +432,17 @@ function MyBookingsPage() {
           </div>
         ) : (
           <div className="mt-8">
-            <div className="flex flex-wrap gap-2">
+            <label className="relative block max-w-md">
+              <SearchIcon className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={t(locale, "bookingSearch")}
+                className="w-full rounded-full border border-white/[0.1] bg-[#111113] pl-10 pr-4 py-2.5 text-sm text-white placeholder:text-zinc-500 outline-none focus:border-white/25"
+              />
+            </label>
+            <div className="mt-3 flex flex-wrap gap-2">
               {(
                 [
                   ["ALL", "bookingFilterAll"],

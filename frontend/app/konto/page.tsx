@@ -11,6 +11,7 @@ import { t } from "../lib/i18n";
 import { usePrefs } from "../lib/usePrefs";
 import { useFlash } from "../lib/flash";
 import { API_URL, AUTH_STORAGE_KEY, authHeaders, formatApiError } from "../lib/api";
+import { EyeIcon, EyeOffIcon } from "../components/Icons";
 
 type AccountSection = "profile" | "security";
 
@@ -40,6 +41,9 @@ export default function AccountPage() {
   const [draftPhone, setDraftPhone] = useState("");
   const [editing, setEditing] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showRepeatPassword, setShowRepeatPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
@@ -160,6 +164,8 @@ export default function AccountPage() {
 
   const fieldClass =
     "mt-1.5 w-full rounded-lg border border-white/[0.1] bg-[#0c0c0e] px-3 py-2.5 text-sm text-white outline-none transition focus:border-white/25";
+  const passwordInputClass =
+    "w-full rounded-lg border border-white/[0.1] bg-[#0c0c0e] px-3 py-2.5 pr-11 text-sm text-white outline-none transition focus:border-white/25 [&::-ms-reveal]:hidden [&::-ms-clear]:hidden";
 
   const actionClass =
     "shrink-0 text-sm font-medium text-white border border-white/15 hover:bg-white/[0.06] px-3.5 py-1.5 rounded-full transition";
@@ -185,6 +191,9 @@ export default function AccountPage() {
 
   const closePassword = () => {
     setPasswordOpen(false);
+    setShowCurrentPassword(false);
+    setShowNewPassword(false);
+    setShowRepeatPassword(false);
     setCurrentPassword("");
     setNewPassword("");
     setRepeatPassword("");
@@ -377,38 +386,68 @@ export default function AccountPage() {
                         <form onSubmit={savePassword} className="mt-5 max-w-md">
                           <label className="block text-sm text-zinc-400">
                             {t(locale, "accountCurrentPassword")}
-                            <input
-                              type="password"
-                              autoComplete="current-password"
-                              value={currentPassword}
-                              onChange={(e) => setCurrentPassword(e.target.value)}
-                              required
-                              className={fieldClass}
-                            />
+                            <span className="relative mt-1.5 block">
+                              <input
+                                type={showCurrentPassword ? "text" : "password"}
+                                autoComplete="current-password"
+                                value={currentPassword}
+                                onChange={(e) => setCurrentPassword(e.target.value)}
+                                required
+                                className={passwordInputClass}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowCurrentPassword((v) => !v)}
+                                aria-label={showCurrentPassword ? t(locale, "accountHidePassword") : t(locale, "accountShowPassword")}
+                                className="absolute inset-y-0 right-1.5 flex w-8 items-center justify-center text-zinc-400 hover:text-white"
+                              >
+                                {showCurrentPassword ? <EyeOffIcon className="block w-4 h-4" /> : <EyeIcon className="block w-4 h-4" />}
+                              </button>
+                            </span>
                           </label>
                           <label className="mt-4 block text-sm text-zinc-400">
                             {t(locale, "accountNewPassword")}
-                            <input
-                              type="password"
-                              autoComplete="new-password"
-                              value={newPassword}
-                              onChange={(e) => setNewPassword(e.target.value)}
-                              minLength={6}
-                              required
-                              className={fieldClass}
-                            />
+                            <span className="relative mt-1.5 block">
+                              <input
+                                type={showNewPassword ? "text" : "password"}
+                                autoComplete="new-password"
+                                value={newPassword}
+                                onChange={(e) => setNewPassword(e.target.value)}
+                                minLength={6}
+                                required
+                                className={passwordInputClass}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowNewPassword((v) => !v)}
+                                aria-label={showNewPassword ? t(locale, "accountHidePassword") : t(locale, "accountShowPassword")}
+                                className="absolute inset-y-0 right-1.5 flex w-8 items-center justify-center text-zinc-400 hover:text-white"
+                              >
+                                {showNewPassword ? <EyeOffIcon className="block w-4 h-4" /> : <EyeIcon className="block w-4 h-4" />}
+                              </button>
+                            </span>
                           </label>
                           <label className="mt-4 block text-sm text-zinc-400">
                             {t(locale, "accountRepeatPassword")}
-                            <input
-                              type="password"
-                              autoComplete="new-password"
-                              value={repeatPassword}
-                              onChange={(e) => setRepeatPassword(e.target.value)}
-                              minLength={6}
-                              required
-                              className={fieldClass}
-                            />
+                            <span className="relative mt-1.5 block">
+                              <input
+                                type={showRepeatPassword ? "text" : "password"}
+                                autoComplete="new-password"
+                                value={repeatPassword}
+                                onChange={(e) => setRepeatPassword(e.target.value)}
+                                minLength={6}
+                                required
+                                className={passwordInputClass}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowRepeatPassword((v) => !v)}
+                                aria-label={showRepeatPassword ? t(locale, "accountHidePassword") : t(locale, "accountShowPassword")}
+                                className="absolute inset-y-0 right-1.5 flex w-8 items-center justify-center text-zinc-400 hover:text-white"
+                              >
+                                {showRepeatPassword ? <EyeOffIcon className="block w-4 h-4" /> : <EyeIcon className="block w-4 h-4" />}
+                              </button>
+                            </span>
                           </label>
                           <p className="mt-3 text-xs text-zinc-500">{t(locale, "accountPasswordConfirmNote")}</p>
                           <div className="mt-5 flex items-center gap-3">
