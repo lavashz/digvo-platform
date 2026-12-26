@@ -252,3 +252,12 @@ class PasswordChange(BaseModel):
 
 class PasswordConfirm(BaseModel):
     token: str
+
+
+class PasswordForgot(BaseModel):
+    email: str
+
+
+class PasswordReset(BaseModel):
+    token: str
+    new_password: str = Field(min_length=6)

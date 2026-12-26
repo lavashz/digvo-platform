@@ -75,7 +75,9 @@ export default function LoginModal({
   preferVendor = false,
 
 }: LoginModalProps) {
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const [mode, setMode] = useState<"login" | "register" | "forgot">("login");
+  const [forgotSent, setForgotSent] = useState(false);
+  const [forgotError, setForgotError] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
@@ -109,6 +111,8 @@ export default function LoginModal({
   useEffect(() => {
     if (!open) {
       setMode("login");
+      setForgotSent(false);
+      setForgotError(null);
       setPassword("");
       setFullName("");
       setPhone("");
@@ -134,6 +138,29 @@ export default function LoginModal({
     e.preventDefault();
     if (busy) return;
     setBusy(true);
+    if (mode === "forgot") {
+      setForgotError(null);
+      try {
+        const res = await fetch(`${API_URL}/auth/password/forgot`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: email.trim() }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setForgotError(
+            typeof data.detail === "string" ? data.detail : "Nie udało się wysłać linku."
+          );
+          setBusy(false);
+          return;
+        }
+        setForgotSent(true);
+      } catch {
+        setForgotError("Błąd połączenia z serwerem.");
+      }
+      setBusy(false);
+      return;
+    }
     const ok =
       mode === "login"
         ? await onLogin(email.trim(), password)
@@ -192,20 +219,25 @@ export default function LoginModal({
             D
           </div>
           <h2 id="login-title" className="mt-5 text-[1.75rem] font-semibold tracking-tight text-white leading-tight">
-            {mode === "login"
-              ? "Zaloguj się do Digvo"
-              : asVendor
-                ? "Załóż konto wypożyczalni"
-                : "Załóż konto klienta"}
+            {mode === "forgot"
+              ? "Przypomnij hasło"
+              : mode === "login"
+                ? "Zaloguj się do Digvo"
+                : asVendor
+                  ? "Załóż konto wypożyczalni"
+                  : "Załóż konto klienta"}
           </h2>
           <p className="mt-1.5 text-sm text-zinc-400 leading-relaxed">
-            {mode === "login"
-              ? "Rezerwuj sprzęt, zarządzaj flotą i pobieraj umowy PDF z jednego konta."
+            {mode === "forgot"
+              ? "Podaj adres e-mail konta. Wyślemy link do ustawienia nowego hasła."
+              : mode === "login"
+                ? "Rezerwuj sprzęt, zarządzaj flotą i pobieraj umowy PDF z jednego konta."
               : asVendor
                 ? "Rejestracja dostawcy — NIP wymagany, od razu dostęp do panelu floty."
                 : "Rejestracja B2C/B2B — od razu możesz składać rezerwacje i pobierać PDF."}
           </p>
 
+          {mode !== "forgot" && (
           <div className="mt-5 flex p-1 bg-black/40 border border-white/[0.08] rounded-full">
             <button
               type="button"
@@ -232,6 +264,7 @@ export default function LoginModal({
               Rejestracja
             </button>
           </div>
+          )}
 
           <form onSubmit={submit} className="mt-5 space-y-3">
             {mode === "register" && (
@@ -343,6 +376,8 @@ export default function LoginModal({
                   value={email}
                   onChange={(e) => {
                     setEmail(e.target.value);
+                    setForgotError(null);
+                    setForgotSent(false);
                     if (error) onClearError();
                   }}
                   placeholder="E-mail firmowy"
@@ -352,6 +387,7 @@ export default function LoginModal({
               </div>
             </label>
 
+            {mode !== "forgot" && (
             <label className="block">
               <span className="sr-only">Hasło</span>
               <div className="relative">
@@ -379,14 +415,36 @@ export default function LoginModal({
                 </button>
               </div>
             </label>
+            )}
 
-            {error && (
+            {mode === "login" && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("forgot");
+                  setForgotSent(false);
+                  setForgotError(null);
+                  onClearError();
+                }}
+                className="text-[13px] text-zinc-400 hover:text-white transition px-1"
+              >
+                Nie pamiętam hasła
+              </button>
+            )}
+
+            {mode === "forgot" && forgotSent && (
+              <p className="text-[13px] text-zinc-300 leading-relaxed px-1">
+                Jeśli konto z tym adresem istnieje, wysłaliśmy link do ustawienia nowego hasła.
+              </p>
+            )}
+
+            {(error || forgotError) && (
               <div
                 role="alert"
                 className="flex items-start gap-2.5 bg-rose-500/10 border border-rose-500/25 text-rose-200 text-[13px] rounded-2xl px-4 py-3 animate-fade-in"
               >
                 <span className="mt-1 w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" />
-                <span>{error}</span>
+                <span>{forgotError || error}</span>
               </div>
             )}
 
@@ -395,7 +453,8 @@ export default function LoginModal({
               disabled={
                 busy ||
                 !email ||
-                !password ||
+                (mode !== "forgot" && !password) ||
+                (mode === "forgot" && forgotSent) ||
                 (mode === "register" && (!fullName || !phone || password.length < 6)) ||
                 (mode === "register" && asVendor && nip.replace(/\D/g, "").length < 10)
               }
@@ -403,14 +462,30 @@ export default function LoginModal({
             >
               {busy ? (
                 <>
-                  <SpinnerIcon className="w-4 h-4" /> {mode === "login" ? "Logowanie…" : "Tworzenie konta…"}
+                  <SpinnerIcon className="w-4 h-4" />{" "}
+                  {mode === "forgot" ? "Wysyłanie…" : mode === "login" ? "Logowanie…" : "Tworzenie konta…"}
                 </>
+              ) : mode === "forgot" ? (
+                "Wyślij link"
               ) : mode === "login" ? (
                 "Zaloguj się"
               ) : (
                 "Zarejestruj i zaloguj"
               )}
             </button>
+            {mode === "forgot" && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("login");
+                  setForgotSent(false);
+                  setForgotError(null);
+                }}
+                className="w-full text-[13px] text-zinc-400 hover:text-white transition"
+              >
+                Wróć do logowania
+              </button>
+            )}
           </form>
 
           {mode === "login" && SHOW_DEMO && (

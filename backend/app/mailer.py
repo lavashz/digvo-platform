@@ -242,6 +242,20 @@ def send_password_change_confirm(*, to_email: str, full_name: str, confirm_url: 
     return send_email(to_email=to_email, subject=subject, body=body)
 
 
+def send_password_reset(*, to_email: str, full_name: str, reset_url: str) -> bool:
+    subject = "Digvo — ustaw nowe hasło"
+    body = (
+        f"Dzień dobry {full_name},\n\n"
+        f"Otrzymaliśmy prośbę o ustawienie nowego hasła do konta Digvo.\n"
+        f"Nowe hasło ustawisz po otwarciu tego linku:\n\n"
+        f"{reset_url}\n\n"
+        f"Link jest ważny 30 minut. Jeśli to nie Ty prosiłeś o reset, zignoruj tę wiadomość — obecne hasło zostanie bez zmian.\n\n"
+        f"Digvo\n"
+        f"kontakt@digvo.pl · Bydgoszcz\n"
+    )
+    return send_email(to_email=to_email, subject=subject, body=body)
+
+
 def send_password_changed_notice(*, to_email: str, full_name: str) -> bool:
     subject = "Digvo — hasło zostało zmienione"
     body = (

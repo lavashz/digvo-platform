@@ -358,6 +358,13 @@ const dict = {
     accountPasswordFail: "Nie udało się zmienić hasła.",
     accountNetwork: "Błąd połączenia z serwerem.",
     accountLoadFail: "Nie udało się wczytać konta.",
+    resetTitle: "Nowe hasło",
+    resetHint: "Ustaw nowe hasło do konta. Link z wiadomości jest ważny 30 minut.",
+    resetSave: "Zapisz nowe hasło",
+    resetOk: "Hasło zostało zmienione. Możesz się zalogować.",
+    resetFail: "Nie udało się ustawić nowego hasła.",
+    resetMissing: "Brakuje linku do ustawienia hasła.",
+    resetMismatch: "Nowe hasła nie są takie same.",
   },
   en: {
     marketplace: "Marketplace",
@@ -715,6 +722,13 @@ const dict = {
     accountPasswordFail: "Could not change the password.",
     accountNetwork: "Could not reach the server.",
     accountLoadFail: "Could not load the account.",
+    resetTitle: "New password",
+    resetHint: "Set a new password for the account. The email link is valid for 30 minutes.",
+    resetSave: "Save new password",
+    resetOk: "The password has been changed. You can sign in.",
+    resetFail: "Could not set the new password.",
+    resetMissing: "The password reset link is missing.",
+    resetMismatch: "The new passwords do not match.",
   },
 } as const;
 

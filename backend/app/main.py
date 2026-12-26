@@ -10,6 +10,7 @@ from app.mailer import (
     send_account_created,
     send_password_change_confirm,
     send_password_changed_notice,
+    send_password_reset,
 )
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -33,7 +34,7 @@ from app.schemas import (
     NipLookupResponse, VendorRegisterRequest,
     WARSAW, OrganizationUpdate, ExtensionPaymentUpdate, DepositSettlementUpdate, RentalPaymentUpdate, OnlinePayConfirm, StripePayConfirm, ReviewCreate,
     MessageCreate, DisputeOpen, DisputeResolve, InvoiceKsefUpdate,
-    ProfileUpdate, PasswordChange, PasswordConfirm,
+    ProfileUpdate, PasswordChange, PasswordConfirm, PasswordForgot, PasswordReset,
 )
 from app.auth import verify_password, create_access_token, get_current_user, hash_password
 from datetime import timezone
@@ -964,6 +965,56 @@ def confirm_password_change(payload: PasswordConfirm, db: Session = Depends(get_
     if not user or user.password_hash != data.get("pwd"):
         raise HTTPException(status_code=400, detail="Link potwierdzający jest nieprawidłowy albo wygasł.")
     user.password_hash = str(data["new_hash"])
+    db.commit()
+    send_password_changed_notice(to_email=user.email, full_name=user.full_name)
+    return {"message": "Hasło zostało zmienione."}
+
+
+@app.post("/auth/password/forgot")
+def forgot_password(payload: PasswordForgot, db: Session = Depends(get_db)):
+    email = payload.email.strip().lower()
+    user = db.execute(select(User).where(User.email == email)).scalar_one_or_none()
+    message = "Jeśli konto z tym adresem istnieje, wysłaliśmy link do ustawienia nowego hasła."
+    if not user:
+        return {"message": message}
+    expire = datetime.now(timezone.utc) + timedelta(minutes=30)
+    token = jwt.encode(
+        {
+            "sub": str(user.id),
+            "purpose": "password_reset",
+            "pwd": user.password_hash,
+            "exp": expire,
+        },
+        SECRET_KEY,
+        algorithm=ALGORITHM,
+    )
+    frontend = (os.getenv("FRONTEND_URL") or "http://localhost:3000").rstrip("/")
+    reset_url = f"{frontend}/konto/reset-hasla?token={token}"
+    sent = send_password_reset(to_email=user.email, full_name=user.full_name, reset_url=reset_url)
+    if not sent:
+        raise HTTPException(
+            status_code=503,
+            detail="Nie udało się wysłać wiadomości z linkiem. Hasło nie zostało zmienione.",
+        )
+    return {"message": message}
+
+
+@app.post("/auth/password/reset")
+def reset_password(payload: PasswordReset, db: Session = Depends(get_db)):
+    try:
+        data = jwt.decode(payload.token, SECRET_KEY, algorithms=[ALGORITHM])
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=400, detail="Link do ustawienia hasła jest nieprawidłowy albo wygasł.")
+    if data.get("purpose") != "password_reset" or not data.get("sub") or not data.get("pwd"):
+        raise HTTPException(status_code=400, detail="Link do ustawienia hasła jest nieprawidłowy albo wygasł.")
+    try:
+        user_id = UUID(str(data["sub"]))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Link do ustawienia hasła jest nieprawidłowy albo wygasł.")
+    user = db.get(User, user_id)
+    if not user or user.password_hash != data.get("pwd"):
+        raise HTTPException(status_code=400, detail="Link do ustawienia hasła jest nieprawidłowy albo wygasł.")
+    user.password_hash = hash_password(payload.new_password)
     db.commit()
     send_password_changed_notice(to_email=user.email, full_name=user.full_name)
     return {"message": "Hasło zostało zmienione."}
