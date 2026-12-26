@@ -2675,6 +2675,17 @@ def update_my_org(
         if not iban.startswith("PL") or len(iban) != 28:
             raise HTTPException(status_code=400, detail="IBAN PL: PL + 26 cyfr (bez spacji).")
         data["bank_account"] = iban
+    if "base_lat" in data or "base_lng" in data:
+        lat = data.get("base_lat", org.base_lat)
+        lng = data.get("base_lng", org.base_lng)
+        if lat is None or lng is None:
+            raise HTTPException(status_code=400, detail="Podaj szerokość i długość bazy.")
+        lat_f = float(lat)
+        lng_f = float(lng)
+        if not (49.0 <= lat_f <= 55.0 and 14.0 <= lng_f <= 24.5):
+            raise HTTPException(status_code=400, detail="Współrzędne bazy muszą być w Polsce.")
+        data["base_lat"] = Decimal(str(lat_f))
+        data["base_lng"] = Decimal(str(lng_f))
     for key, value in data.items():
         setattr(org, key, value)
     db.commit()
@@ -2684,6 +2695,8 @@ def update_my_org(
         "name": org.name,
         "tax_id": org.tax_id,
         "bank_account": org.bank_account,
+        "base_lat": float(org.base_lat) if org.base_lat is not None else None,
+        "base_lng": float(org.base_lng) if org.base_lng is not None else None,
         "message": "Zapisano dane organizacji.",
     }
     

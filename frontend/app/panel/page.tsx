@@ -67,6 +67,8 @@ export default function PanelPage() {
   const [orgName, setOrgName] = useState("");
   const [orgTaxId, setOrgTaxId] = useState("");
   const [orgIban, setOrgIban] = useState("");
+  const [orgLat, setOrgLat] = useState("");
+  const [orgLng, setOrgLng] = useState("");
   const [mthInputs, setMthInputs] = useState<Record<string, string>>({});
   const [handoverPhotos, setHandoverPhotos] = useState<Record<string, string>>({});
   const [handoverSigs, setHandoverSigs] = useState<Record<string, string>>({});
@@ -129,6 +131,8 @@ export default function PanelPage() {
           setOrgName(org.name || "");
           setOrgTaxId(org.tax_id || "");
           setOrgIban(org.bank_account || "");
+          setOrgLat(org.base_lat != null ? String(org.base_lat) : "");
+          setOrgLng(org.base_lng != null ? String(org.base_lng) : "");
         }
         const pRes = await fetch(`${API_URL}/payouts`, { headers });
         if (pRes.ok) {
@@ -557,6 +561,8 @@ const handleSaveOrg = async (e: FormEvent) => {
       body: JSON.stringify({
         name: orgName.trim() || undefined,
         bank_account: orgIban.trim() || null,
+        base_lat: orgLat.trim() ? Number(orgLat) : null,
+        base_lng: orgLng.trim() ? Number(orgLng) : null,
       }),
     });
     const data = await res.json();
@@ -1765,6 +1771,24 @@ const fleetMachines = useMemo(
                     placeholder="PL61109010140000071219812874"
                     value={orgIban}
                     onChange={(e) => setOrgIban(e.target.value)}
+                  />
+                </label>
+                <label className="block">
+                  <span className="block text-[11px] text-zinc-500 mb-1.5 px-1">Szerokość bazy</span>
+                  <input
+                    className={`${INPUT_CLS} rounded-full`}
+                    placeholder="53.123480"
+                    value={orgLat}
+                    onChange={(e) => setOrgLat(e.target.value)}
+                  />
+                </label>
+                <label className="block">
+                  <span className="block text-[11px] text-zinc-500 mb-1.5 px-1">Długość bazy</span>
+                  <input
+                    className={`${INPUT_CLS} rounded-full`}
+                    placeholder="18.008438"
+                    value={orgLng}
+                    onChange={(e) => setOrgLng(e.target.value)}
                   />
                 </label>
                 <button

@@ -144,6 +144,13 @@ function BookingPage() {
     const e = searchParams.get("end");
     if (s) setStartDate(s);
     if (e) setEndDate(e);
+    const site = SITE_PRESETS.find((item) => item.id === searchParams.get("site"));
+    if (site) {
+      setSiteId(site.id);
+      setAddress(site.address);
+      setDeliveryLat(site.lat);
+      setDeliveryLng(site.lng);
+    }
   }, [searchParams]);
 
   useEffect(() => {

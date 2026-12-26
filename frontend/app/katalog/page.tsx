@@ -8,7 +8,7 @@ import SiteFooter from "../components/SiteFooter";
 import { SearchIcon } from "../components/Icons";
 import { useAuth } from "../lib/auth";
 import { API_URL } from "../lib/api";
-import { DEMO_ACCOUNTS, VENDORS, resolveMachineVendor } from "../lib/vendors";
+import { DEMO_ACCOUNTS, SITE_PRESETS, VENDORS, resolveMachineVendor } from "../lib/vendors";
 import { machineImageUrl } from "../lib/machineImages";
 import type { Machine } from "../lib/types";
 import { t, formatMoney } from "../lib/i18n";
@@ -17,6 +17,15 @@ import Toast from "../components/Toast";
 import { useFlash } from "../lib/flash";
 import SoftSelect from "../components/SoftSelect";
 
+function roadKm(lat1: number, lng1: number, lat2: number, lng2: number) {
+  const r = 6371;
+  const p1 = (lat1 * Math.PI) / 180;
+  const p2 = (lat2 * Math.PI) / 180;
+  const dp = ((lat2 - lat1) * Math.PI) / 180;
+  const dl = ((lng2 - lng1) * Math.PI) / 180;
+  const a = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+  return Math.round(2 * r * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 1.25 * 10) / 10;
+}
 
 export default function CatalogPage() {
   const {
@@ -41,7 +50,9 @@ export default function CatalogPage() {
   const [reloadTick, setReloadTick] = useState(0);
   const [vendorFilter, setVendorFilter] = useState("ALL");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
-  const [sortBy, setSortBy] = useState<"DEFAULT" | "PRICE_ASC" | "PRICE_DESC" | "NAME">("DEFAULT");
+  const [sortBy, setSortBy] = useState<"DEFAULT" | "PRICE_ASC" | "PRICE_DESC" | "NAME" | "DISTANCE">("DEFAULT");
+  const [siteId, setSiteId] = useState(SITE_PRESETS[0].id);
+  const [radiusKm, setRadiusKm] = useState<"ALL" | "25" | "50" | "100">("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -109,6 +120,8 @@ export default function CatalogPage() {
     return ["ALL", ...unique];
   }, [machines]);
 
+  const site = SITE_PRESETS.find((item) => item.id === siteId) || SITE_PRESETS[0];
+
   const filtered = useMemo(() => {
     let list = machines.filter((m) => {
       const vendor = resolveMachineVendor(m);
@@ -127,7 +140,13 @@ export default function CatalogPage() {
         m.name.toLowerCase().includes(q) ||
         m.category.toLowerCase().includes(q) ||
         vendor.name.toLowerCase().includes(q);
-      return matchesVendor && matchesCategory && matchesSearch;
+      const distance =
+        m.base_lat != null && m.base_lng != null
+          ? roadKm(m.base_lat, m.base_lng, site.lat, site.lng)
+          : null;
+      const matchesRadius =
+        radiusKm === "ALL" || (distance != null && distance <= Number(radiusKm));
+      return matchesVendor && matchesCategory && matchesSearch && matchesRadius;
     });
 
     if (sortBy === "PRICE_ASC") {
@@ -136,18 +155,57 @@ export default function CatalogPage() {
       list = [...list].sort((a, b) => b.daily_rate_net - a.daily_rate_net);
     } else if (sortBy === "NAME") {
       list = [...list].sort((a, b) => a.name.localeCompare(b.name, "pl"));
+    } else if (sortBy === "DISTANCE") {
+      list = [...list].sort((a, b) => {
+        const da =
+          a.base_lat != null && a.base_lng != null
+            ? roadKm(a.base_lat, a.base_lng, site.lat, site.lng)
+            : Number.POSITIVE_INFINITY;
+        const db =
+          b.base_lat != null && b.base_lng != null
+            ? roadKm(b.base_lat, b.base_lng, site.lat, site.lng)
+            : Number.POSITIVE_INFINITY;
+        return da - db;
+      });
     }
     return list;
-  }, [machines, vendorFilter, categoryFilter, searchQuery, sortBy]);
+  }, [machines, vendorFilter, categoryFilter, searchQuery, sortBy, site, radiusKm]);
 
   const money = (amount: number) => formatMoney(amount, currency, eurRate);
   const activeFilterCount =
     (vendorFilter !== "ALL" ? 1 : 0) +
     (categoryFilter !== "ALL" ? 1 : 0) +
-    (sortBy !== "DEFAULT" ? 1 : 0);
+    (sortBy !== "DEFAULT" ? 1 : 0) +
+    (radiusKm !== "ALL" ? 1 : 0);
 
   const filterFields = (
     <>
+      <label className="block">
+        <span className="block text-[11px] text-zinc-500 mb-1.5 px-1">{t(locale, "catalogSite")}</span>
+        <SoftSelect
+          ariaLabel={t(locale, "catalogSite")}
+          value={siteId}
+          onChange={setSiteId}
+          options={SITE_PRESETS.map((item) => ({
+            value: item.id,
+            label: item.label,
+          }))}
+        />
+      </label>
+      <label className="block">
+        <span className="block text-[11px] text-zinc-500 mb-1.5 px-1">{t(locale, "catalogRadius")}</span>
+        <SoftSelect
+          ariaLabel={t(locale, "catalogRadius")}
+          value={radiusKm}
+          onChange={(v) => setRadiusKm(v as "ALL" | "25" | "50" | "100")}
+          options={[
+            { value: "ALL", label: t(locale, "catalogRadiusAll") },
+            { value: "25", label: "25 km" },
+            { value: "50", label: "50 km" },
+            { value: "100", label: "100 km" },
+          ]}
+        />
+      </label>
       <label className="block">
         <span className="block text-[11px] text-zinc-500 mb-1.5 px-1">Dostawca</span>
         <SoftSelect
@@ -180,9 +238,10 @@ export default function CatalogPage() {
         <SoftSelect
           ariaLabel={t(locale, "sortBy")}
           value={sortBy}
-          onChange={(v) => setSortBy(v as "DEFAULT" | "PRICE_ASC" | "PRICE_DESC" | "NAME")}
+          onChange={(v) => setSortBy(v as "DEFAULT" | "PRICE_ASC" | "PRICE_DESC" | "NAME" | "DISTANCE")}
           options={[
             { value: "DEFAULT", label: t(locale, "sortDefault") },
+            { value: "DISTANCE", label: t(locale, "sortDistance") },
             { value: "PRICE_ASC", label: t(locale, "sortPriceAsc") },
             { value: "PRICE_DESC", label: t(locale, "sortPriceDesc") },
             { value: "NAME", label: t(locale, "sortNameAsc") },
@@ -320,10 +379,14 @@ export default function CatalogPage() {
               {filtered.map((m) => {
                 const vendor = resolveMachineVendor(m);
                 const img = machineImageUrl(m);
+                const distance =
+                  m.base_lat != null && m.base_lng != null
+                    ? roadKm(m.base_lat, m.base_lng, site.lat, site.lng)
+                    : null;
                 const reserveHref =
                   fromDate && toDate
-                    ? `/rezerwacja?machine=${m.id}&start=${fromDate}&end=${toDate}`
-                    : `/rezerwacja?machine=${m.id}`;
+                    ? `/rezerwacja?machine=${m.id}&start=${fromDate}&end=${toDate}&site=${siteId}`
+                    : `/rezerwacja?machine=${m.id}&site=${siteId}`;
                 return (
                   <article
                     key={m.id}
@@ -373,6 +436,7 @@ export default function CatalogPage() {
                       </h2>
                       <p className="mt-1.5 text-xs text-zinc-500">
                         {vendor.district} · {m.category}
+                        {distance != null ? ` · ${distance} ${t(locale, "catalogKm")}` : ""}
                       </p>
                       <Link
                         href={reserveHref}
