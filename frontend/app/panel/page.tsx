@@ -86,6 +86,7 @@ export default function PanelPage() {
   const [newMachineBuffer, setNewMachineBuffer] = useState("2");
   const [newMachineTransport, setNewMachineTransport] = useState("14");
   const [newMachineUdt, setNewMachineUdt] = useState("");
+  const [newMachineUdtUrl, setNewMachineUdtUrl] = useState("");
   const [newMachinePhoto, setNewMachinePhoto] = useState<string | null>(null);
   const [newMachinePhotoName, setNewMachinePhotoName] = useState("");
   const [editingMachineId, setEditingMachineId] = useState<string | null>(null);
@@ -503,6 +504,7 @@ export default function PanelPage() {
   setNewMachineBuffer("2");
   setNewMachineTransport("14");
   setNewMachineUdt("");
+  setNewMachineUdtUrl("");
   setNewMachinePhoto(null);
   setNewMachinePhotoName("");
 };
@@ -516,6 +518,7 @@ const startEditMachine = (m: Machine) => {
   setNewMachineBuffer(String(m.service_buffer_hours));
   setNewMachineTransport(String(m.transport_rate_per_km));
   setNewMachineUdt(m.udt_valid_until ? String(m.udt_valid_until).slice(0, 10) : "");
+  setNewMachineUdtUrl(m.udt_document_url || "");
   setNewMachinePhoto(m.image_url || null);
   setNewMachinePhotoName(m.image_url ? "obecne zdjęcie" : "");
   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -531,6 +534,7 @@ const handleSaveMachine = async (e: FormEvent) => {
     deposit_amount: Number(newMachineDeposit),
     transport_rate_per_km: Number(newMachineTransport),
     udt_valid_until: newMachineUdt || null,
+    udt_document_url: newMachineUdtUrl.trim() || null,
     service_buffer_hours: Number(newMachineBuffer),
     image_url: newMachinePhoto,
     ...(editingMachineId
@@ -2014,6 +2018,18 @@ const fleetMachines = useMemo(
                     />
                   </label>
 
+                  <label className="block">
+                    <span className="block text-[11px] text-zinc-500 mb-1.5 px-1">
+                      Link do dokumentu UDT (opcjonalnie)
+                    </span>
+                    <input
+                      className={`${INPUT_CLS} rounded-full`}
+                      placeholder="https://"
+                      value={newMachineUdtUrl}
+                      onChange={(e) => setNewMachineUdtUrl(e.target.value)}
+                    />
+                  </label>
+
                   <div className="space-y-2">
                     <span className="block text-[11px] text-zinc-500 px-1">Zdjęcie (opcjonalnie)</span>
                     {newMachinePhoto ? (
@@ -2200,6 +2216,12 @@ const fleetMachines = useMemo(
                                   <span className={published ? "text-emerald-400" : "text-amber-400"}>
                                     {published ? "w katalogu" : "ukryta"}
                                   </span>
+                                  {" · "}
+                                  {!m.udt_valid_until
+                                    ? "brak daty UDT"
+                                    : m.udt_valid_until < new Date().toISOString().slice(0, 10)
+                                      ? "UDT wygasło"
+                                      : `UDT do ${m.udt_valid_until}`}
                                 </p>
                               </div>
                               <div className="flex flex-wrap gap-1.5 sm:justify-end">

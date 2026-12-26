@@ -204,6 +204,30 @@ function VendorStorefrontPage() {
                       <div className="p-4">
                         <h2 className="text-[15px] font-semibold text-white leading-snug">{m.name}</h2>
                         <p className="mt-1.5 text-xs text-zinc-500">{m.category}</p>
+                        <p className="mt-1.5 text-xs text-zinc-500">
+                          {!m.udt_valid_until
+                            ? t(locale, "udtMissing")
+                            : m.udt_valid_until < new Date().toISOString().slice(0, 10)
+                              ? t(locale, "udtExpired")
+                              : `${t(locale, "udtValidUntil")} ${m.udt_valid_until}`}
+                          {m.udt_document_url ? (
+                            <>
+                              {" · "}
+                              <span
+                                role="link"
+                                tabIndex={0}
+                                className="text-zinc-300 hover:text-white transition cursor-pointer"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  window.open(m.udt_document_url || "", "_blank", "noopener,noreferrer");
+                                }}
+                              >
+                                {t(locale, "udtDocument")}
+                              </span>
+                            </>
+                          ) : null}
+                        </p>
                         <p className="mt-3 text-sm font-semibold text-white">
                           {money(m.daily_rate_net)}
                           <span className="text-xs font-normal text-zinc-400">{t(locale, "perDay")}</span>

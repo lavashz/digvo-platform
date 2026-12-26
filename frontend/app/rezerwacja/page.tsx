@@ -420,6 +420,29 @@ function BookingPage() {
                     {vendorOcUntil && endDate && vendorOcUntil < endDate ? (
                       <p className="mt-1 text-xs text-amber-300">{t(locale, "ocEndsBeforeRental")}</p>
                     ) : null}
+                    <p className="mt-2 text-xs text-zinc-500">
+                      {!machine.udt_valid_until
+                        ? t(locale, "udtMissing")
+                        : machine.udt_valid_until < new Date().toISOString().slice(0, 10)
+                          ? t(locale, "udtExpired")
+                          : `${t(locale, "udtValidUntil")} ${machine.udt_valid_until}`}
+                      {machine.udt_document_url ? (
+                        <>
+                          {" · "}
+                          <a
+                            href={machine.udt_document_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-zinc-300 hover:text-white transition"
+                          >
+                            {t(locale, "udtDocument")}
+                          </a>
+                        </>
+                      ) : null}
+                    </p>
+                    {machine.udt_valid_until && endDate && machine.udt_valid_until < endDate ? (
+                      <p className="mt-1 text-xs text-amber-300">{t(locale, "udtEndsBeforeRental")}</p>
+                    ) : null}
                     <p className="mt-5 text-2xl font-semibold text-white tabular-nums">
                       {money(machine.daily_rate_net)}
                       <span className="text-sm font-normal text-zinc-500">{t(locale, "perDay")}</span>

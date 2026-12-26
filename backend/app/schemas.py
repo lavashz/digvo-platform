@@ -126,6 +126,7 @@ class MachineCreate(BaseModel):
     image_url: str | None = Field(default=None, max_length=900_000)
     is_published: bool = True
     udt_valid_until: date | None = None
+    udt_document_url: str | None = Field(default=None, max_length=512)
     
     
 class MachineUpdate(BaseModel):
@@ -138,6 +139,7 @@ class MachineUpdate(BaseModel):
     image_url: str | None = Field(default=None, max_length=900_000)
     is_published: bool | None = None
     udt_valid_until: date | None = None
+    udt_document_url: str | None = Field(default=None, max_length=512)
     
 
 class RegisterRequest(BaseModel):

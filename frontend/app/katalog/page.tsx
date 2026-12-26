@@ -438,6 +438,27 @@ export default function CatalogPage() {
                         {vendor.district} · {m.category}
                         {distance != null ? ` · ${distance} ${t(locale, "catalogKm")}` : ""}
                       </p>
+                      <p className="mt-1.5 text-xs text-zinc-500">
+                        {!m.udt_valid_until
+                          ? t(locale, "udtMissing")
+                          : m.udt_valid_until < new Date().toISOString().slice(0, 10)
+                            ? t(locale, "udtExpired")
+                            : `${t(locale, "udtValidUntil")} ${m.udt_valid_until}`}
+                        {m.udt_document_url ? (
+                          <>
+                            {" · "}
+                            <a
+                              href={m.udt_document_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-zinc-300 hover:text-white transition"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              {t(locale, "udtDocument")}
+                            </a>
+                          </>
+                        ) : null}
+                      </p>
                       <Link
                         href={reserveHref}
                         className="mt-4 inline-flex items-center justify-center w-full bg-brand hover:bg-brand-soft text-black font-semibold px-4 py-2.5 rounded-full text-sm transition"

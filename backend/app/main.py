@@ -910,6 +910,7 @@ def list_machines(
             "transport_rate_per_km": float(m.transport_rate_per_km),
             "service_buffer_hours": m.service_buffer_hours,
             "udt_valid_until": m.udt_valid_until.isoformat() if m.udt_valid_until else None,
+            "udt_document_url": m.udt_document_url,
             "image_url": m.image_url,
             "is_published": bool(m.is_published),
         })
@@ -927,6 +928,7 @@ def _public_machine(m: Machine) -> dict:
         "transport_rate_per_km": float(m.transport_rate_per_km),
         "service_buffer_hours": m.service_buffer_hours,
         "udt_valid_until": m.udt_valid_until.isoformat() if m.udt_valid_until else None,
+        "udt_document_url": m.udt_document_url,
         "image_url": m.image_url,
         "is_published": bool(m.is_published),
     }
@@ -1004,6 +1006,7 @@ def list_fleet_machines(
             "transport_rate_per_km": float(m.transport_rate_per_km),
             "service_buffer_hours": m.service_buffer_hours,
             "udt_valid_until": m.udt_valid_until.isoformat() if m.udt_valid_until else None,
+            "udt_document_url": m.udt_document_url,
             "image_url": m.image_url,
             "is_published": bool(m.is_published),
         }
@@ -2566,7 +2569,10 @@ def create_machine(
 
     qual = db.execute(select(Qualification)).scalars().first()
     qual_id = qual.id if qual else 1
-
+    udt_url = (payload.udt_document_url or "").strip()
+    if udt_url and not (udt_url.startswith("https://") or udt_url.startswith("http://")):
+        raise HTTPException(status_code=400, detail="Link dokumentu UDT musi zaczynać się od http:// albo https://.")
+    
     machine = Machine(
         organization_id=current_user.organization_id,
         required_qualification_id=qual_id,
@@ -2578,6 +2584,7 @@ def create_machine(
         service_buffer_hours=payload.service_buffer_hours,
         image_url=payload.image_url,
         udt_valid_until=payload.udt_valid_until,
+        udt_document_url=udt_url or None,
         is_published=payload.is_published if hasattr(payload, "is_published") else True,
     )
     db.add(machine)
@@ -2604,6 +2611,11 @@ def update_machine(
     if current_user.role != UserRole.ADMIN and machine.organization_id != current_user.organization_id:
         raise HTTPException(status_code=403, detail="To nie jest maszyna Twojej floty.")
     data = payload.model_dump(exclude_unset=True)
+    if "udt_document_url" in data:
+        url = (data["udt_document_url"] or "").strip()
+        if url and not (url.startswith("https://") or url.startswith("http://")):
+            raise HTTPException(status_code=400, detail="Link dokumentu UDT musi zaczynać się od http:// albo https://.")
+        data["udt_document_url"] = url or None
     for key, value in data.items():
         setattr(machine, key, value)
     db.commit()

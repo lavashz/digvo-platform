@@ -11,6 +11,7 @@ export interface Machine {
   transport_rate_per_km: number;
   service_buffer_hours: number;
   udt_valid_until?: string | null;
+  udt_document_url?: string | null;
   image_url?: string | null;
   is_published?: boolean;
 }

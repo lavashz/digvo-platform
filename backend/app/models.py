@@ -94,6 +94,8 @@ class Machine(Base):
     transport_rate_per_km: Mapped[Decimal] = mapped_column(Numeric(10, 2), default=0)
     service_buffer_hours: Mapped[int] = mapped_column(Integer, default=4)
     udt_valid_until: Mapped[date | None] = mapped_column(Date)
+    udt_document_url: Mapped[str | None] = mapped_column(String(512))
+    image_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     image_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_published: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
