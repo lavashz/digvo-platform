@@ -7,6 +7,9 @@ from app.mailer import (
     send_booking_status_notice,
     send_payment_notice,
     send_invoice_notice,
+    send_account_created,
+    send_password_change_confirm,
+    send_password_changed_notice,
 )
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -30,7 +33,7 @@ from app.schemas import (
     NipLookupResponse, VendorRegisterRequest,
     WARSAW, OrganizationUpdate, ExtensionPaymentUpdate, DepositSettlementUpdate, RentalPaymentUpdate, OnlinePayConfirm, StripePayConfirm, ReviewCreate,
     MessageCreate, DisputeOpen, DisputeResolve, InvoiceKsefUpdate,
-    ProfileUpdate, PasswordChange,
+    ProfileUpdate, PasswordChange, PasswordConfirm,
 )
 from app.auth import verify_password, create_access_token, get_current_user, hash_password
 from datetime import timezone
@@ -813,6 +816,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
         db.rollback()
         raise HTTPException(status_code=409, detail="Konflikt danych przy rejestracji (e-mail lub NIP).")
     db.refresh(user)
+    send_account_created(to_email=user.email, full_name=user.full_name, vendor=False)
 
     return _token_response(user)
 
@@ -861,6 +865,7 @@ def register_vendor(payload: VendorRegisterRequest, db: Session = Depends(get_db
         db.rollback()
         raise HTTPException(status_code=409, detail="Konflikt danych przy rejestracji wypożyczalni.")
     db.refresh(user)
+    send_account_created(to_email=user.email, full_name=user.full_name, vendor=True)
     return _token_response(user)
 
 
@@ -912,8 +917,55 @@ def change_password(
         raise HTTPException(status_code=400, detail="Obecne hasło jest nieprawidłowe.")
     if payload.current_password == payload.new_password:
         raise HTTPException(status_code=400, detail="Nowe hasło musi być inne niż obecne.")
-    user.password_hash = hash_password(payload.new_password)
+
+    expire = datetime.now(timezone.utc) + timedelta(minutes=30)
+    token = jwt.encode(
+        {
+            "sub": str(user.id),
+            "purpose": "password_change",
+            "pwd": user.password_hash,
+            "new_hash": hash_password(payload.new_password),
+            "exp": expire,
+        },
+        SECRET_KEY,
+        algorithm=ALGORITHM,
+    )
+    frontend = (os.getenv("FRONTEND_URL") or "http://localhost:3000").rstrip("/")
+    confirm_url = f"{frontend}/konto/potwierdzenie-hasla?token={token}"
+    sent = send_password_change_confirm(
+        to_email=user.email,
+        full_name=user.full_name,
+        confirm_url=confirm_url,
+    )
+    if not sent:
+        raise HTTPException(
+            status_code=503,
+            detail="Nie udało się wysłać wiadomości z potwierdzeniem. Hasło nie zostało zmienione.",
+        )
+    return {
+        "message": "Na adres e-mail konta wysłaliśmy link. Hasło zmieni się po jego otwarciu.",
+        "pending": True,
+    }
+
+
+@app.post("/auth/password/confirm")
+def confirm_password_change(payload: PasswordConfirm, db: Session = Depends(get_db)):
+    try:
+        data = jwt.decode(payload.token, SECRET_KEY, algorithms=[ALGORITHM])
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=400, detail="Link potwierdzający jest nieprawidłowy albo wygasł.")
+    if data.get("purpose") != "password_change" or not data.get("sub") or not data.get("new_hash"):
+        raise HTTPException(status_code=400, detail="Link potwierdzający jest nieprawidłowy albo wygasł.")
+    try:
+        user_id = UUID(str(data["sub"]))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Link potwierdzający jest nieprawidłowy albo wygasł.")
+    user = db.get(User, user_id)
+    if not user or user.password_hash != data.get("pwd"):
+        raise HTTPException(status_code=400, detail="Link potwierdzający jest nieprawidłowy albo wygasł.")
+    user.password_hash = str(data["new_hash"])
     db.commit()
+    send_password_changed_notice(to_email=user.email, full_name=user.full_name)
     return {"message": "Hasło zostało zmienione."}
 
 

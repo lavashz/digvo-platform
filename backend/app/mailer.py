@@ -207,3 +207,48 @@ def send_invoice_notice(
         pdf_bytes=pdf_bytes,
         pdf_filename=f"{invoice_number}.pdf",
     )
+
+
+def send_account_created(*, to_email: str, full_name: str, vendor: bool = False) -> bool:
+    subject = "Digvo — konto zostało założone"
+    role_line = (
+        "Konto wypożyczalni jest aktywne. Po zalogowaniu możesz wystawiać maszyny i obsługiwać rezerwacje."
+        if vendor
+        else "Konto jest aktywne. Po zalogowaniu możesz przeglądać katalog i składać rezerwacje."
+    )
+    body = (
+        f"Dzień dobry {full_name},\n\n"
+        f"Potwierdzamy założenie konta w Digvo.\n"
+        f"Adres logowania: {to_email}\n\n"
+        f"{role_line}\n\n"
+        f"Jeśli to nie Ty zakładałeś konto, napisz na kontakt@digvo.pl.\n\n"
+        f"Digvo\n"
+        f"kontakt@digvo.pl · Bydgoszcz\n"
+    )
+    return send_email(to_email=to_email, subject=subject, body=body)
+
+
+def send_password_change_confirm(*, to_email: str, full_name: str, confirm_url: str) -> bool:
+    subject = "Digvo — potwierdź zmianę hasła"
+    body = (
+        f"Dzień dobry {full_name},\n\n"
+        f"Otrzymaliśmy prośbę o zmianę hasła do konta Digvo.\n"
+        f"Hasło zmieni się dopiero po otwarciu tego linku:\n\n"
+        f"{confirm_url}\n\n"
+        f"Link jest ważny 30 minut. Jeśli to nie Ty prosiłeś o zmianę, zignoruj tę wiadomość — obecne hasło zostanie bez zmian.\n\n"
+        f"Digvo\n"
+        f"kontakt@digvo.pl · Bydgoszcz\n"
+    )
+    return send_email(to_email=to_email, subject=subject, body=body)
+
+
+def send_password_changed_notice(*, to_email: str, full_name: str) -> bool:
+    subject = "Digvo — hasło zostało zmienione"
+    body = (
+        f"Dzień dobry {full_name},\n\n"
+        f"Hasło do konta Digvo zostało zmienione.\n"
+        f"Jeśli to nie Ty zmieniałeś hasło, napisz od razu na kontakt@digvo.pl.\n\n"
+        f"Digvo\n"
+        f"kontakt@digvo.pl · Bydgoszcz\n"
+    )
+    return send_email(to_email=to_email, subject=subject, body=body)

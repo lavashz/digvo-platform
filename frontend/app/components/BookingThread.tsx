@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { API_URL, authHeaders, formatApiError } from "../lib/api";
 import { t, type Locale } from "../lib/i18n";
 import { statusMeta } from "../lib/vendors";
+import { ArrowLeftIcon, XIcon } from "./Icons";
 
 type ThreadMessage = {
   id: string;
@@ -355,8 +356,13 @@ export default function BookingThread({
               {t(locale, "disputeOpen")}
             </button>
           )}
-          <button type="button" onClick={onClose} className="text-xs text-zinc-400 hover:text-white px-1">
-            {t(locale, "threadClose")}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={embedded ? t(locale, "threadClose") : t(locale, "inboxBack")}
+            className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 hover:text-white flex items-center justify-center shrink-0"
+          >
+            {embedded ? <XIcon className="w-4 h-4" /> : <ArrowLeftIcon className="w-4 h-4" />}
           </button>
         </div>
 

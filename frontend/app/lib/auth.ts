@@ -25,6 +25,9 @@ export function useAuth() {
   useEffect(() => {
     setAuthUser(readStoredAuth());
     setReady(true);
+    const sync = () => setAuthUser(readStoredAuth());
+    window.addEventListener("digvo-auth-updated", sync);
+    return () => window.removeEventListener("digvo-auth-updated", sync);
   }, []);
 
   const closeLogin = useCallback(() => {

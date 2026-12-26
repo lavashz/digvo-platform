@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import LoginModal from "../components/LoginModal";
 import SiteHeader from "../components/SiteHeader";
 import SiteFooter from "../components/SiteFooter";
@@ -10,6 +11,7 @@ import { DEMO_ACCOUNTS, statusMeta } from "../lib/vendors";
 import { t } from "../lib/i18n";
 import { usePrefs } from "../lib/usePrefs";
 import { API_URL, authHeaders } from "../lib/api";
+import { ArrowLeftIcon } from "../components/Icons";
 
 type ThreadRow = {
   booking_id: string;
@@ -42,6 +44,7 @@ export default function MessagesPage() {
     quickLogin,
   } = useAuth();
   const { locale, setLocale, currency, setCurrency } = usePrefs();
+  const router = useRouter();
   const [threads, setThreads] = useState<ThreadRow[]>([]);
   const [filter, setFilter] = useState<"ALL" | "UNREAD">("ALL");
   const [selected, setSelected] = useState<ThreadRow | null>(null);
@@ -82,6 +85,11 @@ export default function MessagesPage() {
 
   const visible = threads.filter((row) => filter === "ALL" || row.unread_count > 0);
 
+  const goBack = () => {
+    if (window.history.length > 1) router.back();
+    else router.push("/");
+  };
+
   return (
     <div className="min-h-screen bg-[#09090b] text-zinc-100">
       <SiteHeader
@@ -94,7 +102,17 @@ export default function MessagesPage() {
         onLogout={logout}
       />
       <main className="max-w-7xl mx-auto px-4 sm:px-8 py-8">
-        <h1 className="text-3xl font-semibold tracking-tight text-white">{t(locale, "inboxTitle")}</h1>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={goBack}
+            aria-label={t(locale, "inboxBack")}
+            className="w-9 h-9 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 flex items-center justify-center"
+          >
+            <ArrowLeftIcon className="w-4 h-4" />
+          </button>
+          <h1 className="text-3xl font-semibold tracking-tight text-white">{t(locale, "inboxTitle")}</h1>
+        </div>
         {!ready ? (
           <div className="mt-8 h-40 rounded-3xl skeleton" />
         ) : !authUser ? (

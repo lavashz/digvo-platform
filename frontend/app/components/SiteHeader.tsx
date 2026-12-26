@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { AuthUser } from "../lib/types";
 import { t, type Locale, type Currency } from "../lib/i18n";
-import { LogoutIcon } from "./Icons";
+import { ChatIcon, LogoutIcon } from "./Icons";
 import { API_URL, authHeaders } from "../lib/api";
 
 interface SiteHeaderProps {
@@ -112,15 +112,6 @@ export default function SiteHeader({
     if (pathname === "/wiadomosci") event.preventDefault();
   };
 
-  const roleLabel =
-    authUser?.role === "DISPATCHER"
-      ? t(locale, "dispatcher")
-      : authUser?.role === "OPERATOR"
-        ? t(locale, "operator")
-        : authUser?.role === "ADMIN"
-          ? t(locale, "accountAdmin")
-          : t(locale, "accountClient");
-
   const LocaleCurrency = () => (
     <div className="flex gap-2">
       <div className="flex bg-black/50 border border-white/[0.08] p-0.5 rounded-full">
@@ -199,13 +190,16 @@ export default function SiteHeader({
             <Link
               href="/wiadomosci"
               onClick={closeThreadFromHeader}
-              className={`px-3.5 py-1.5 rounded-full text-[13px] font-medium transition ${
-                isActive("/wiadomosci") ? "bg-white text-black" : "text-zinc-400 hover:text-white"
+              aria-label={t(locale, "navMessages")}
+              className={`relative w-8 h-8 rounded-full flex items-center justify-center transition ${
+                isActive("/wiadomosci")
+                  ? "bg-white text-black"
+                  : "bg-white/[0.06] text-zinc-300 hover:bg-white/[0.12] hover:text-white"
               }`}
             >
-              {t(locale, "navMessages")}
+              <ChatIcon className="w-4 h-4" />
               {unread > 0 && (
-                <span className="ml-1.5 inline-flex min-w-5 h-5 px-1 items-center justify-center rounded-full bg-brand text-black text-[11px] font-semibold">
+                <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 inline-flex items-center justify-center rounded-full bg-brand text-black text-[10px] font-semibold">
                   {unread > 9 ? "9+" : unread}
                 </span>
               )}
@@ -236,7 +230,6 @@ export default function SiteHeader({
               {accountOpen && (
                 <div className="absolute right-0 top-11 z-50 w-56 rounded-2xl border border-white/[0.1] bg-[#121214] p-3 shadow-2xl shadow-black/50">
                   <p className="px-1 text-sm text-white truncate">{authUser.full_name}</p>
-                  <p className="mt-1 px-1 text-xs text-zinc-500">{roleLabel}</p>
                   <Link
                     href="/konto"
                     onClick={() => setAccountOpen(false)}
