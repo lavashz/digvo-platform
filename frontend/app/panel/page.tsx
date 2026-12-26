@@ -62,6 +62,7 @@ export default function PanelPage() {
   const [threadOpen, setThreadOpen] = useState(false);
   const selectedPanelRef = useRef<HTMLDivElement | null>(null);
   const [extendDaysPanel, setExtendDaysPanel] = useState("1");
+  const [ksefNumber, setKsefNumber] = useState("");
   const [dispatcherTab, setDispatcherTab] = useState<"schedule" | "fleet" | "org" | "payouts">("schedule");
   const [payouts, setPayouts] = useState<PayoutRow[]>([]);
   const [orgName, setOrgName] = useState("");
@@ -373,13 +374,32 @@ export default function PanelPage() {
     const res = await fetch(`${API_URL}/bookings/${bookingId}/invoice-issue`, {
       method: "PATCH",
       headers: authHeaders(authUser.token),
+      body: JSON.stringify({ ksef_number: ksefNumber.trim() || null }),
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
+      setKsefNumber("");
       show(t(locale, "invoiceIssued"));
       await reload();
     } else {
       show(formatApiError(data.detail, "Błąd FV."), "error");
+    }
+  };
+
+  const saveKsef = async (bookingId: string) => {
+    if (!authUser) return;
+    const res = await fetch(`${API_URL}/bookings/${bookingId}/invoice-ksef`, {
+      method: "PATCH",
+      headers: authHeaders(authUser.token),
+      body: JSON.stringify({ ksef_number: ksefNumber.trim() }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      setKsefNumber("");
+      show(t(locale, "ksefSave"));
+      await reload();
+    } else {
+      show(formatApiError(data.detail, "Błąd KSeF."), "error");
     }
   };
 
@@ -1382,6 +1402,11 @@ const fleetMachines = useMemo(
                      {selectedBooking.invoice_number}
                      {" · "}
                      {selectedBooking.invoice_amount_net ?? 0} zł
+                     {selectedBooking.invoice_ksef_number
+                       ? ` · ${t(locale, "ksefNumber")}: ${selectedBooking.invoice_ksef_number}`
+                       : selectedBooking.invoice_status === "ISSUED"
+                         ? ` · ${t(locale, "ksefMissing")}`
+                         : ""}
                    </p>
                  )}
                 </div>
@@ -1434,6 +1459,17 @@ const fleetMachines = useMemo(
                   )}
 
                   {(selectedBooking.invoice_status === "DRAFT" ||
+                    selectedBooking.invoice_status === "CORRECTED" ||
+                    (selectedBooking.invoice_status === "ISSUED" &&
+                      !selectedBooking.invoice_ksef_number)) && (
+                    <input
+                      className="bg-black/40 border border-white/15 rounded-full px-3 py-1.5 text-xs text-white w-64"
+                      placeholder={t(locale, "ksefPlaceholder")}
+                      value={ksefNumber}
+                      onChange={(e) => setKsefNumber(e.target.value)}
+                    />
+                  )}
+                  {(selectedBooking.invoice_status === "DRAFT" ||
                     selectedBooking.invoice_status === "CORRECTED") && (
                     <button
                       type="button"
@@ -1441,6 +1477,16 @@ const fleetMachines = useMemo(
                       className="inline-flex items-center text-xs font-medium border border-white/15 text-zinc-200 hover:bg-white hover:text-black px-2.5 py-1.5 rounded-full transition"
                     >
                       {t(locale, "invoiceIssue")}
+                    </button>
+                  )}
+                  {selectedBooking.invoice_status === "ISSUED" &&
+                    !selectedBooking.invoice_ksef_number && (
+                    <button
+                      type="button"
+                      onClick={() => saveKsef(selectedBooking.id)}
+                      className="inline-flex items-center text-xs font-medium border border-white/15 text-zinc-200 hover:bg-white hover:text-black px-2.5 py-1.5 rounded-full transition"
+                    >
+                      {t(locale, "ksefSave")}
                     </button>
                   )}
                   {(selectedBooking.status === "COMPLETED" ||

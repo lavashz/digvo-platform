@@ -140,6 +140,7 @@ def generate_invoice_pdf(
     buyer_tax_id: str | None,
     machine_name: str | None,
     booking_id: str,
+    ksef_number: str | None = None,
 ) -> bytes:
     pdf = FPDF()
     pdf.add_page()
@@ -153,7 +154,8 @@ def generate_invoice_pdf(
     else:
         title = "DIGVO - SZKIC FV"
     pdf.cell(0, 10, title, new_x="LMARGIN", new_y="NEXT")
-
+    if ksef_number:
+        pdf.cell(0, 6, f"KSeF: {ksef_number}", new_x="LMARGIN", new_y="NEXT")
     pdf.set_font("Helvetica", "", 10)
     pdf.set_text_color(100, 100, 100)
     pdf.cell(0, 6, f"Numer: {number}  |  Status: {status}", new_x="LMARGIN", new_y="NEXT")
@@ -187,8 +189,16 @@ def generate_invoice_pdf(
         0,
         5,
         clean_pl(
-            "To jest dokument Digvo. Wystawca to wypozyczalnia, nie platforma. "
-            "To nie jest faktura KSeF i nie zostala wyslana do urzedu."
+            (
+                f"Faktura wystawiona w KSeF pod numerem {ksef_number}. "
+                "Ten PDF jest dokumentem Digvo, nie urzedowym wydrukiem KSeF."
+            )
+            if ksef_number
+            else (
+                "To jest dokument Digvo. Wystawca to wypozyczalnia, nie platforma. "
+                "To nie jest faktura KSeF i nie zostala wyslana do urzedu."
+            )
         ),
     )
+
     return bytes(pdf.output())

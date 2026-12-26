@@ -29,10 +29,11 @@ from app.schemas import (
     HandoverCreate, BlockCreate, LoginRequest, MachineCreate, MachineUpdate, TokenResponse, RegisterRequest,
     NipLookupResponse, VendorRegisterRequest,
     WARSAW, OrganizationUpdate, ExtensionPaymentUpdate, DepositSettlementUpdate, RentalPaymentUpdate, OnlinePayConfirm, StripePayConfirm, ReviewCreate,
-    MessageCreate, DisputeOpen, DisputeResolve,
+    MessageCreate, DisputeOpen, DisputeResolve, InvoiceKsefUpdate,
 )
 from app.auth import verify_password, create_access_token, get_current_user, hash_password
 from datetime import timezone
+import re
 import jwt
 from app.auth import SECRET_KEY, ALGORITHM
 from app.nip_lookup import lookup_nip, normalize_nip, nip_checksum_ok
@@ -261,6 +262,7 @@ def _ensure_invoice_draft(db: Session, booking: Booking, machine: Machine | None
             inv.amount_net = amount
             inv.amount_gross = gross
             inv.status = "CORRECTED"
+            inv.ksef_number = None
         return inv
     inv = Invoice(
         booking_id=booking.id,
@@ -402,13 +404,27 @@ def _invoice_fields(db: Session, booking: Booking, machine: Machine | None) -> d
             "invoice_status": None,
             "invoice_amount_net": 0,
             "invoice_issuer": None,
+            "invoice_ksef_number": None,
         }
     return {
         "invoice_number": inv.number,
         "invoice_status": inv.status,
         "invoice_amount_net": float(inv.amount_net),
         "invoice_issuer": inv.issuer_name,
+        "invoice_ksef_number": inv.ksef_number,
     }
+
+
+def _clean_ksef_number(value: str | None) -> str | None:
+    raw = (value or "").strip().upper().replace(" ", "")
+    if not raw:
+        return None
+    if not re.fullmatch(r"\d{10}-\d{8}-[0-9A-F]{12}-[0-9A-F]{2}", raw):
+        raise HTTPException(
+            status_code=400,
+            detail="Numer KSeF: NIP-RRRRMMDD-12 znaków-2 znaki.",
+        )
+    return raw
 
 
 def _sandbox_pay_enabled() -> bool:
@@ -1539,6 +1555,7 @@ def _booking_list_rows(db: Session, bookings: list[Booking], current_user: User)
             "invoice_status": invoice.status if invoice else None,
             "invoice_amount_net": float(invoice.amount_net) if invoice else 0,
             "invoice_issuer": invoice.issuer_name if invoice else None,
+            "invoice_ksef_number": invoice.ksef_number if invoice else None,
             "review_rating": review.rating if review else None,
             "review_comment": review.comment if review else None,
             "dispute_status": disputes.get(booking.id),
@@ -2150,6 +2167,7 @@ def download_invoice_pdf(booking_id: UUID, db: Session = Depends(get_db)):
         buyer_tax_id=client_org.tax_id if client_org else None,
         machine_name=machine.name if machine else None,
         booking_id=str(booking.id),
+        ksef_number=inv.ksef_number,
     )
     return Response(
         content=pdf_bytes,
@@ -2937,6 +2955,7 @@ def update_rental_payment(
 @app.patch("/bookings/{booking_id}/invoice-issue")
 def issue_booking_invoice(
     booking_id: UUID,
+    payload: InvoiceKsefUpdate | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -2957,8 +2976,11 @@ def issue_booking_invoice(
         raise HTTPException(status_code=409, detail="FV jest już oznaczona jako wystawiona.")
     if inv.status not in ("DRAFT", "CORRECTED"):
         raise HTTPException(status_code=409, detail="FV można oznaczyć tylko ze szkicu albo korekty.")
+    ksef_number = _clean_ksef_number(payload.ksef_number if payload else None)
     inv.status = "ISSUED"
     inv.issued_at = datetime.now(WARSAW)
+    if ksef_number:
+        inv.ksef_number = ksef_number
     db.commit()
     db.refresh(inv)
 
@@ -2976,6 +2998,7 @@ def issue_booking_invoice(
             buyer_tax_id=client_org.tax_id if client_org else None,
             machine_name=machine.name,
             booking_id=str(booking.id),
+            ksef_number=inv.ksef_number,
         )
         send_invoice_notice(
             to_email=client.email,
@@ -2984,8 +3007,39 @@ def issue_booking_invoice(
             invoice_number=inv.number,
             amount_net=str(inv.amount_net),
             pdf_bytes=pdf_bytes,
+            ksef_number=inv.ksef_number,
         )
 
+    return {
+        "id": str(booking.id),
+        **_invoice_fields(db, booking, machine),
+    }
+
+
+@app.patch("/bookings/{booking_id}/invoice-ksef")
+def save_invoice_ksef(
+    booking_id: UUID,
+    payload: InvoiceKsefUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    booking = db.get(Booking, booking_id)
+    if not booking:
+        raise HTTPException(status_code=404, detail="Nie znaleziono rezerwacji.")
+    machine = db.get(Machine, booking.machine_id)
+    if not machine:
+        raise HTTPException(status_code=404, detail="Nie znaleziono maszyny.")
+    if current_user.role not in (UserRole.DISPATCHER, UserRole.ADMIN):
+        raise HTTPException(status_code=403, detail="Numer KSeF zapisuje wypożyczalnia.")
+    _assert_machine_scope(current_user, machine)
+    inv = _invoice_for_booking(db, booking.id)
+    if not inv or inv.status != "ISSUED":
+        raise HTTPException(status_code=409, detail="Numer KSeF można zapisać tylko przy wystawionej FV.")
+    ksef_number = _clean_ksef_number(payload.ksef_number)
+    if not ksef_number:
+        raise HTTPException(status_code=400, detail="Podaj numer KSeF.")
+    inv.ksef_number = ksef_number
+    db.commit()
     return {
         "id": str(booking.id),
         **_invoice_fields(db, booking, machine),

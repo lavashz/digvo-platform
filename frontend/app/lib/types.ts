@@ -87,6 +87,7 @@ export interface Booking {
   invoice_status?: string | null;
   invoice_amount_net?: number;
   invoice_issuer?: string | null;
+  invoice_ksef_number?: string | null;
   review_rating?: number | null;
   review_comment?: string | null;
   dispute_status?: string | null;

@@ -697,6 +697,14 @@ function MyBookingsPage() {
                                   </span>
                                 </p>
                               )}
+                              {b.invoice_ksef_number ? (
+                                <p>
+                                  {t(locale, "ksefNumber")}:{" "}
+                                  <span className="text-zinc-200">{b.invoice_ksef_number}</span>
+                                </p>
+                              ) : b.invoice_status === "ISSUED" ? (
+                                <p>{t(locale, "ksefMissing")}</p>
+                              ) : null}
                               {(b.status === "COMPLETED" || b.status === "CANCELLED") &&
                                 b.payment_status === "DEPOSIT_CONFIRMED" &&
                                 !b.deposit_settlement && <p>{t(locale, "depositSettlePending")}</p>}

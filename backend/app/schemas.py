@@ -234,3 +234,7 @@ class DisputeOpen(BaseModel):
 
 class DisputeResolve(BaseModel):
     resolution: str | None = Field(default=None, max_length=500)
+    
+
+class InvoiceKsefUpdate(BaseModel):
+    ksef_number: str | None = Field(default=None, max_length=64)

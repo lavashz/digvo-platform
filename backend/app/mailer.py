@@ -183,16 +183,22 @@ def send_invoice_notice(
     invoice_number: str,
     amount_net: str,
     pdf_bytes: bytes | None = None,
+    ksef_number: str | None = None,
 ) -> bool:
     subject = f"Digvo — FV {invoice_number}"
     body = (
         f"Wypożyczalnia oznaczyła dokument FV jako wystawiony.\n\n"
         f"Numer: {invoice_number}\n"
-        f"Maszyna: {machine_name}\n"
+        + (f"KSeF: {ksef_number}\n" if ksef_number else "")
+        + f"Maszyna: {machine_name}\n"
         f"Rezerwacja: {booking_id[:8]}\n"
         f"Kwota netto: {amount_net} PLN\n\n"
         f"To dokument Digvo. Wystawcą jest wypożyczalnia, nie platforma. "
-        f"To nie jest faktura KSeF.\n"
+        + (
+            f"Numer KSeF: {ksef_number}.\n"
+            if ksef_number
+            else "To nie jest faktura KSeF.\n"
+        )
     )
     return send_email(
         to_email=to_email,
