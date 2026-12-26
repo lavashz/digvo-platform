@@ -30,6 +30,7 @@ from app.schemas import (
     NipLookupResponse, VendorRegisterRequest,
     WARSAW, OrganizationUpdate, ExtensionPaymentUpdate, DepositSettlementUpdate, RentalPaymentUpdate, OnlinePayConfirm, StripePayConfirm, ReviewCreate,
     MessageCreate, DisputeOpen, DisputeResolve, InvoiceKsefUpdate,
+    ProfileUpdate, PasswordChange,
 )
 from app.auth import verify_password, create_access_token, get_current_user, hash_password
 from datetime import timezone
@@ -861,6 +862,59 @@ def register_vendor(payload: VendorRegisterRequest, db: Session = Depends(get_db
         raise HTTPException(status_code=409, detail="Konflikt danych przy rejestracji wypożyczalni.")
     db.refresh(user)
     return _token_response(user)
+
+
+def _profile_payload(user: User) -> dict:
+    return {
+        "id": str(user.id),
+        "email": user.email,
+        "full_name": user.full_name,
+        "phone": user.phone,
+        "role": user.role.value,
+        "organization_id": str(user.organization_id) if user.organization_id else None,
+    }
+
+
+@app.get("/auth/me")
+def read_me(current_user: User = Depends(get_current_user)):
+    return _profile_payload(current_user)
+
+
+@app.patch("/auth/me")
+def update_me(
+    payload: ProfileUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    user = db.get(User, current_user.id)
+    if not user:
+        raise HTTPException(status_code=401, detail="Użytkownik nie istnieje.")
+    data = payload.model_dump(exclude_unset=True)
+    if "full_name" in data and data["full_name"] is not None:
+        user.full_name = data["full_name"].strip()
+    if "phone" in data and data["phone"] is not None:
+        user.phone = data["phone"].strip()
+    db.commit()
+    db.refresh(user)
+    return _profile_payload(user)
+
+
+@app.patch("/auth/password")
+def change_password(
+    payload: PasswordChange,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    user = db.get(User, current_user.id)
+    if not user:
+        raise HTTPException(status_code=401, detail="Użytkownik nie istnieje.")
+    if not verify_password(payload.current_password, user.password_hash):
+        raise HTTPException(status_code=400, detail="Obecne hasło jest nieprawidłowe.")
+    if payload.current_password == payload.new_password:
+        raise HTTPException(status_code=400, detail="Nowe hasło musi być inne niż obecne.")
+    user.password_hash = hash_password(payload.new_password)
+    db.commit()
+    return {"message": "Hasło zostało zmienione."}
 
 
 @app.get("/machines")

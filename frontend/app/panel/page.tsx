@@ -60,6 +60,12 @@ export default function PanelPage() {
   const [ganttAnchor, setGanttAnchor] = useState<Date | null>(null);
   const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null);
   const [threadOpen, setThreadOpen] = useState(false);
+
+  useEffect(() => {
+    const close = () => setThreadOpen(false);
+    window.addEventListener("digvo-close-thread", close);
+    return () => window.removeEventListener("digvo-close-thread", close);
+  }, []);
   const selectedPanelRef = useRef<HTMLDivElement | null>(null);
   const [extendDaysPanel, setExtendDaysPanel] = useState("1");
   const [ksefNumber, setKsefNumber] = useState("");

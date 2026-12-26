@@ -238,3 +238,13 @@ class DisputeResolve(BaseModel):
 
 class InvoiceKsefUpdate(BaseModel):
     ksef_number: str | None = Field(default=None, max_length=64)
+
+
+class ProfileUpdate(BaseModel):
+    full_name: str | None = Field(default=None, min_length=2, max_length=255)
+    phone: str | None = Field(default=None, min_length=6, max_length=32)
+
+
+class PasswordChange(BaseModel):
+    current_password: str
+    new_password: str = Field(min_length=6)

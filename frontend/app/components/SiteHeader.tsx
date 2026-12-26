@@ -103,6 +103,24 @@ export default function SiteHeader({
       ? pathname === "/"
       : pathname === href || pathname.startsWith(href + "/");
 
+  const closeOpenThread = () => {
+    window.dispatchEvent(new Event("digvo-close-thread"));
+  };
+
+  const closeThreadFromHeader = (event: { preventDefault: () => void }) => {
+    closeOpenThread();
+    if (pathname === "/wiadomosci") event.preventDefault();
+  };
+
+  const roleLabel =
+    authUser?.role === "DISPATCHER"
+      ? t(locale, "dispatcher")
+      : authUser?.role === "OPERATOR"
+        ? t(locale, "operator")
+        : authUser?.role === "ADMIN"
+          ? t(locale, "accountAdmin")
+          : t(locale, "accountClient");
+
   const LocaleCurrency = () => (
     <div className="flex gap-2">
       <div className="flex bg-black/50 border border-white/[0.08] p-0.5 rounded-full">
@@ -137,7 +155,10 @@ export default function SiteHeader({
   );
 
   return (
-    <header className="sticky top-0 z-40 glass border-b border-white/[0.07]">
+    <header
+      className="sticky top-0 z-40 glass border-b border-white/[0.07]"
+      onClick={closeOpenThread}
+    >
       <div className="max-w-7xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-3">
         <Link href="/" className="flex items-center gap-2.5 press shrink-0" aria-label="Digvo — start">
           <span className="relative w-9 h-9 rounded-xl bg-white text-black font-bold text-lg tracking-tighter flex items-center justify-center overflow-hidden">
@@ -171,14 +192,13 @@ export default function SiteHeader({
           )}
         </nav>
         <div className="flex items-center gap-2">
-          {!authUser && (
-            <div className="hidden sm:block">
-              <LocaleCurrency />
-            </div>
-          )}
+          <div className="hidden sm:block">
+            <LocaleCurrency />
+          </div>
           {canSeeMessages && (
             <Link
               href="/wiadomosci"
+              onClick={closeThreadFromHeader}
               className={`px-3.5 py-1.5 rounded-full text-[13px] font-medium transition ${
                 isActive("/wiadomosci") ? "bg-white text-black" : "text-zinc-400 hover:text-white"
               }`}
@@ -215,9 +235,15 @@ export default function SiteHeader({
               </button>
               {accountOpen && (
                 <div className="absolute right-0 top-11 z-50 w-56 rounded-2xl border border-white/[0.1] bg-[#121214] p-3 shadow-2xl shadow-black/50">
-                  <p className="px-1 text-xs text-zinc-400 truncate">{authUser.full_name}</p>
-                  <p className="mt-3 mb-2 px-1 text-[11px] uppercase tracking-wider text-zinc-500">Język / waluta</p>
-                  <LocaleCurrency />
+                  <p className="px-1 text-sm text-white truncate">{authUser.full_name}</p>
+                  <p className="mt-1 px-1 text-xs text-zinc-500">{roleLabel}</p>
+                  <Link
+                    href="/konto"
+                    onClick={() => setAccountOpen(false)}
+                    className="mt-3 block w-full text-left px-1 py-2 text-sm text-zinc-300 hover:text-white transition"
+                  >
+                    {t(locale, "navAccount")}
+                  </Link>
                 </div>
               )}
             </div>
@@ -289,12 +315,23 @@ export default function SiteHeader({
             {canSeeMessages && (
               <Link
                 href="/wiadomosci"
+                onClick={closeThreadFromHeader}
                 className={`px-4 py-3 rounded-xl text-[15px] font-medium transition ${
                   isActive("/wiadomosci") ? "bg-white text-black" : "text-zinc-300 hover:bg-white/[0.06]"
                 }`}
               >
                 {t(locale, "navMessages")}
                 {unread > 0 ? ` · ${unread}` : ""}
+              </Link>
+            )}
+            {authUser && (
+              <Link
+                href="/konto"
+                className={`px-4 py-3 rounded-xl text-[15px] font-medium transition ${
+                  isActive("/konto") ? "bg-white text-black" : "text-zinc-300 hover:bg-white/[0.06]"
+                }`}
+              >
+                {t(locale, "navAccount")}
               </Link>
             )}
             <div className="mt-3 pt-3 border-t border-white/[0.08]">

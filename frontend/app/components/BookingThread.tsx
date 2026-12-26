@@ -322,7 +322,7 @@ export default function BookingThread({
   ];
 
   return (
-    <div className={embedded ? "h-full" : "fixed inset-0 z-50 flex items-end sm:items-stretch sm:justify-end"}>
+    <div className={embedded ? "h-full" : "fixed inset-x-0 bottom-0 top-16 z-30 flex items-end sm:items-stretch sm:justify-end"}>
       {!embedded && (
         <button
           type="button"

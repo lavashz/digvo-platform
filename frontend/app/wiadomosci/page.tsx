@@ -67,6 +67,12 @@ export default function MessagesPage() {
   }, [authUser]);
 
   useEffect(() => {
+    const close = () => setSelected(null);
+    window.addEventListener("digvo-close-thread", close);
+    return () => window.removeEventListener("digvo-close-thread", close);
+  }, []);
+
+  useEffect(() => {
     const media = window.matchMedia("(min-width: 1024px)");
     const sync = () => setWide(media.matches);
     sync();

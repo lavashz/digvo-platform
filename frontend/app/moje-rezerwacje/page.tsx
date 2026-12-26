@@ -63,6 +63,12 @@ function MyBookingsPage() {
   }, [searchParams]);
 
   useEffect(() => {
+    const close = () => setThreadBooking(null);
+    window.addEventListener("digvo-close-thread", close);
+    return () => window.removeEventListener("digvo-close-thread", close);
+  }, []);
+
+  useEffect(() => {
     fetch(`${API_URL}/payments/config`)
       .then((r) => r.json())
       .then((d) => setOnlinePay(Boolean(d?.sandbox) || Boolean(d?.stripe)))
