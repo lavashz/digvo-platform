@@ -10,6 +10,19 @@ import { useAuth } from "../lib/auth";
 import { API_URL, authHeaders, formatApiError } from "../lib/api";
 import { DEMO_ACCOUNTS, INPUT_CLS, statusMeta, paymentMeta } from "../lib/vendors";
 import type { Booking, Machine, UnavailabilityBlock } from "../lib/types";
+type PayoutRow = {
+  id: string;
+  booking_id: string;
+  organization_name: string | null;
+  machine_name: string | null;
+  booking_status: string | null;
+  billable_net: number;
+  fee_bps: number;
+  fee_net: number;
+  vendor_net: number;
+  rail: string;
+  status: string;
+};
 import { t, type Locale, type Currency } from "../lib/i18n";
 import { usePrefs } from "../lib/usePrefs";
 import Toast from "../components/Toast";
@@ -49,7 +62,8 @@ export default function PanelPage() {
   const [threadOpen, setThreadOpen] = useState(false);
   const selectedPanelRef = useRef<HTMLDivElement | null>(null);
   const [extendDaysPanel, setExtendDaysPanel] = useState("1");
-  const [dispatcherTab, setDispatcherTab] = useState<"schedule" | "fleet" | "org">("schedule");
+  const [dispatcherTab, setDispatcherTab] = useState<"schedule" | "fleet" | "org" | "payouts">("schedule");
+  const [payouts, setPayouts] = useState<PayoutRow[]>([]);
   const [orgName, setOrgName] = useState("");
   const [orgTaxId, setOrgTaxId] = useState("");
   const [orgIban, setOrgIban] = useState("");
@@ -115,6 +129,11 @@ export default function PanelPage() {
           setOrgName(org.name || "");
           setOrgTaxId(org.tax_id || "");
           setOrgIban(org.bank_account || "");
+        }
+        const pRes = await fetch(`${API_URL}/payouts`, { headers });
+        if (pRes.ok) {
+          const pData = await pRes.json();
+          setPayouts(Array.isArray(pData) ? pData : []);
         }
       }
     } catch {
@@ -229,6 +248,22 @@ export default function PanelPage() {
   const activeBookingsCount = bookings.filter(
     (b) => b.status === "CONFIRMED" || b.status === "IN_PROGRESS"
   ).length;
+
+  const settlePayout = async (payoutId: string) => {
+    if (!authUser) return;
+    const res = await fetch(`${API_URL}/payouts/${payoutId}/settle`, {
+      method: "PATCH",
+      headers: authHeaders(authUser.token),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      show(formatApiError(data, "Nie udało się oznaczyć rozliczenia."), "error");
+      return;
+    }
+    show("Rozliczenie oznaczone.", "success");
+    reload();
+  };
+
 
   const handleStatusChange = async (bookingId: string, newStatus: string) => {
     if (!authUser) return;
@@ -1215,6 +1250,7 @@ const fleetMachines = useMemo(
                       ["schedule", "Harmonogram"],
                       ["fleet", "Flota i blokady"],
                       ["org", "Konto / IBAN"],
+                      ["payouts", "Rozliczenia"],
                     ] as const
                   ).map(([id, label]) => (
                     <button
@@ -1740,6 +1776,92 @@ const fleetMachines = useMemo(
               </form>
             )}
 
+            {dispatcherTab === "payouts" && (
+              <div className="rounded-3xl border border-white/[0.06] bg-[#111113] p-6 space-y-4">
+                <div>
+                  <h3 className="font-semibold text-white">Rozliczenia Digvo</h3>
+                  <p className="mt-1 text-xs text-zinc-500">
+                    Prowizja 10% od potwierdzonego najmu i dopłaty. Kaucja nie wchodzi do rozliczenia.
+                    Przelew zostaje u wypożyczalni, a Digvo czeka na prowizję. Płatność online trafia do Digvo,
+                    a wypożyczalni zostaje kwota po prowizji.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {[
+                    {
+                      label: "Do rozliczenia",
+                      value: payouts.filter((row) => row.status === "PENDING").length,
+                    },
+                    {
+                      label: "Prowizja oczekująca",
+                      value: `${payouts
+                        .filter((row) => row.status === "PENDING")
+                        .reduce((sum, row) => sum + row.fee_net, 0)
+                        .toFixed(0)} zł`,
+                    },
+                    {
+                      label: "Do wypłaty dla wypożyczalni",
+                      value: `${payouts
+                        .filter((row) => row.status === "PENDING" && row.rail !== "VENDOR")
+                        .reduce((sum, row) => sum + row.vendor_net, 0)
+                        .toFixed(0)} zł`,
+                    },
+                  ].map((item) => (
+                    <div key={item.label} className="rounded-2xl border border-white/[0.06] bg-black/20 p-4">
+                      <p className="text-xs text-zinc-500">{item.label}</p>
+                      <p className="mt-2 text-xl font-semibold text-white tabular-nums">{item.value}</p>
+                    </div>
+                  ))}
+                </div>
+                {payouts.length === 0 ? (
+                  <p className="text-sm text-zinc-500">Brak potwierdzonych najmów do rozliczenia.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {payouts.map((row) => (
+                      <div
+                        key={row.id}
+                        className="rounded-2xl border border-white/[0.06] bg-black/20 px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+                      >
+                        <div>
+                          <p className="text-sm text-white">
+                            {row.machine_name || "Maszyna"}
+                            {authUser.role === "ADMIN" && row.organization_name
+                              ? ` · ${row.organization_name}`
+                              : ""}
+                          </p>
+                          <p className="text-xs text-zinc-500">
+                            Najem {row.billable_net.toFixed(0)} zł · prowizja {row.fee_net.toFixed(0)} zł ·
+                            wypożyczalnia {row.vendor_net.toFixed(0)} zł
+                          </p>
+                          <p className="text-xs text-zinc-500">
+                            {row.rail === "PLATFORM"
+                              ? "Online: Digvo wypłaca wypożyczalni kwotę po prowizji."
+                              : row.rail === "MIXED"
+                                ? "Część przelewem, część online."
+                                : "Przelew na IBAN: wypożyczalnia rozlicza prowizję z Digvo."}
+                            {" · "}
+                            {row.status === "SETTLED"
+                              ? "Rozliczone"
+                              : row.status === "PENDING"
+                                ? "Do rozliczenia"
+                                : "Czeka na zakończenie najmu"}
+                          </p>
+                        </div>
+                        {authUser.role === "ADMIN" && row.status === "PENDING" && (
+                          <button
+                            type="button"
+                            onClick={() => settlePayout(row.id)}
+                            className="inline-flex bg-brand hover:bg-brand-soft text-black font-semibold px-4 py-2 rounded-full text-xs"
+                          >
+                            Oznacz jako rozliczone
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {dispatcherTab === "fleet" && (
             <>

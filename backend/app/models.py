@@ -288,3 +288,20 @@ class BookingThreadRead(Base):
     booking_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("bookings.id"), primary_key=True)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
     last_read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    
+
+class Payout(Base):
+    __tablename__ = "payouts"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    booking_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("bookings.id"), nullable=False, unique=True)
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"), nullable=False, index=True)
+    billable_net: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    fee_bps: Mapped[int] = mapped_column(Integer, nullable=False, default=1000)
+    fee_net: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    vendor_net: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    rail: Mapped[str] = mapped_column(String(16), nullable=False)  # VENDOR | PLATFORM | MIXED
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="WAITING")  # WAITING | PENDING | SETTLED
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    settled_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))    

@@ -21,7 +21,7 @@ from app.models import (
     User, UserRole, Machine, OperatorProfile, TransportVehicle,
     OperatorQualification, Booking, BookingStatus, PaymentStatus,
     UnavailabilityBlock, HandoverProtocol, Qualification, Organization, Payment, Invoice, Review,
-    BookingMessage, BookingDispute, BookingThreadRead,
+    BookingMessage, BookingDispute, BookingThreadRead, Payout,
 )
 from app.schemas import (
     BookingCreate, BookingResponse, BookingQuoteResponse, BookingStatusUpdate,
@@ -279,6 +279,121 @@ def _ensure_invoice_draft(db: Session, booking: Booking, machine: Machine | None
     return inv
 
 
+def _fee_bps() -> int:
+    raw = (os.getenv("DIGVO_FEE_BPS") or "1000").strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        value = 1000
+    return max(0, min(value, 5000))
+
+
+def _payout_for_booking(db: Session, booking_id: UUID) -> Payout | None:
+    return db.execute(
+        select(Payout).where(Payout.booking_id == booking_id)
+    ).scalars().first()
+
+
+def _confirmed_billable_rows(db: Session, booking_id: UUID) -> list[Payment]:
+    return db.execute(
+        select(Payment).where(
+            Payment.booking_id == booking_id,
+            Payment.kind.in_(("RENTAL", "EXTENSION")),
+            Payment.status == "CONFIRMED",
+        )
+    ).scalars().all()
+
+
+def _payout_rail(rows: list[Payment]) -> str:
+    methods = {(row.method or "BANK_TRANSFER").upper() for row in rows}
+    online = bool(methods & {"CARD", "BLIK"})
+    transfer = bool(methods - {"CARD", "BLIK"})
+    if online and transfer:
+        return "MIXED"
+    if online:
+        return "PLATFORM"
+    return "VENDOR"
+
+
+def _dispute_open(db: Session, booking_id: UUID) -> bool:
+    dispute = db.execute(
+        select(BookingDispute).where(BookingDispute.booking_id == booking_id)
+    ).scalars().first()
+    return bool(dispute and dispute.status == "OPEN")
+
+
+def _sync_payout(db: Session, booking: Booking, machine: Machine | None) -> Payout | None:
+    if not machine or not machine.organization_id:
+        return _payout_for_booking(db, booking.id)
+    rows = _confirmed_billable_rows(db, booking.id)
+    amount = Decimal("0.00")
+    for row in rows:
+        amount += Decimal(str(row.amount_net or 0))
+    amount = amount.quantize(Decimal("0.01"))
+    existing = _payout_for_booking(db, booking.id)
+    if amount <= Decimal("0.00"):
+        return existing
+    fee_bps = _fee_bps()
+    fee_net = (amount * Decimal(fee_bps) / Decimal(10000)).quantize(Decimal("0.01"))
+    vendor_net = (amount - fee_net).quantize(Decimal("0.01"))
+    rail = _payout_rail(rows)
+    closed = booking.status in (BookingStatus.COMPLETED, BookingStatus.CANCELLED)
+    next_status = "PENDING" if closed and not _dispute_open(db, booking.id) else "WAITING"
+    if existing:
+        changed = (
+            Decimal(str(existing.billable_net)) != amount
+            or Decimal(str(existing.fee_net)) != fee_net
+            or existing.rail != rail
+        )
+        existing.billable_net = amount
+        existing.fee_bps = fee_bps
+        existing.fee_net = fee_net
+        existing.vendor_net = vendor_net
+        existing.rail = rail
+        existing.organization_id = machine.organization_id
+        if existing.status == "SETTLED" and changed:
+            existing.status = next_status
+            existing.settled_at = None
+            existing.settled_by = None
+        elif existing.status != "SETTLED":
+            existing.status = next_status
+        return existing
+    payout = Payout(
+        booking_id=booking.id,
+        organization_id=machine.organization_id,
+        billable_net=amount,
+        fee_bps=fee_bps,
+        fee_net=fee_net,
+        vendor_net=vendor_net,
+        rail=rail,
+        status=next_status,
+    )
+    db.add(payout)
+    db.flush()
+    return payout
+
+
+def _payout_payload(db: Session, payout: Payout) -> dict:
+    booking = db.get(Booking, payout.booking_id)
+    machine = db.get(Machine, booking.machine_id) if booking else None
+    org = db.get(Organization, payout.organization_id)
+    return {
+        "id": str(payout.id),
+        "booking_id": str(payout.booking_id),
+        "organization_id": str(payout.organization_id),
+        "organization_name": org.name if org else None,
+        "machine_name": machine.name if machine else None,
+        "booking_status": booking.status.value if booking else None,
+        "billable_net": float(payout.billable_net),
+        "fee_bps": payout.fee_bps,
+        "fee_net": float(payout.fee_net),
+        "vendor_net": float(payout.vendor_net),
+        "rail": payout.rail,
+        "status": payout.status,
+        "settled_at": payout.settled_at.isoformat() if payout.settled_at else None,
+    }
+    
+
 def _invoice_fields(db: Session, booking: Booking, machine: Machine | None) -> dict:
     inv = _ensure_invoice_draft(db, booking, machine)
     if not inv:
@@ -339,6 +454,7 @@ def _apply_online_payment(db: Session, booking: Booking, machine: Machine, metho
                 pay.reported_at = now
     if "RENTAL" in kinds or "EXTENSION" in kinds:
         _ensure_invoice_draft(db, booking, machine)
+        _sync_payout(db, booking, machine)
         
 
 def _online_open_lines(db: Session, booking: Booking, machine: Machine) -> list[dict]:
@@ -1517,6 +1633,7 @@ def update_booking_status(
         )
 
     booking.status = payload.status
+    _sync_payout(db, booking, machine)
     db.commit()
     db.refresh(booking)
     
@@ -1899,6 +2016,7 @@ def create_handover_protocol(
     elif payload.protocol_type == "RETURN" and booking.status in (BookingStatus.CONFIRMED, BookingStatus.IN_PROGRESS):
         booking.status = BookingStatus.COMPLETED
 
+    _sync_payout(db, booking, machine)
     db.commit()
     return {
         "message": f"Zapisano protokół {payload.protocol_type} ({payload.engine_hours_reading} mth).",
@@ -2262,6 +2380,8 @@ def resolve_booking_dispute(
     dispute.status = "RESOLVED"
     dispute.resolution = (payload.resolution or "").strip() or None
     dispute.resolved_at = datetime.now(timezone.utc)
+    machine = db.get(Machine, booking.machine_id)
+    _sync_payout(db, booking, machine)
     db.commit()
     return _dispute_payload(dispute)
 
@@ -2611,6 +2731,7 @@ def update_extension_payment(
         raise HTTPException(status_code=403, detail="Brak uprawnień do dopłaty.")
     if new_status == "CONFIRMED":
         _ensure_invoice_draft(db, booking, machine)
+        _sync_payout(db, booking, machine)
         
     db.commit()
     db.refresh(pay)
@@ -2766,6 +2887,7 @@ def update_rental_payment(
         raise HTTPException(status_code=403, detail="Brak uprawnień do opłaty najmu.")
     if new_status == "CONFIRMED":
         _ensure_invoice_draft(db, booking, machine)
+        _sync_payout(db, booking, machine)
         
     db.commit()
     db.refresh(pay)
@@ -2968,6 +3090,7 @@ def sandbox_pay_confirm(
                 pay.reported_at = now
     if "RENTAL" in kinds or "EXTENSION" in kinds:
         _ensure_invoice_draft(db, booking, machine)
+        _sync_payout(db, booking, machine)
 
     db.commit()
     return {
@@ -3067,3 +3190,65 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
     _apply_online_payment(db, booking, machine, "CARD")
     db.commit()
     return {"received": True}
+
+
+@app.get("/payouts")
+def list_payouts(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role not in (UserRole.DISPATCHER, UserRole.ADMIN):
+        raise HTTPException(status_code=403, detail="Rozliczenia widzi dyspozytor albo admin.")
+
+    q = select(Booking)
+    if current_user.role == UserRole.DISPATCHER:
+        if not current_user.organization_id:
+            raise HTTPException(status_code=400, detail="Brak organizacji.")
+        machine_ids = db.execute(
+            select(Machine.id).where(Machine.organization_id == current_user.organization_id)
+        ).scalars().all()
+        if not machine_ids:
+            return []
+        q = q.where(Booking.machine_id.in_(machine_ids))
+
+    bookings = db.execute(q).scalars().all()
+    for booking in bookings:
+        machine = db.get(Machine, booking.machine_id)
+        _sync_payout(db, booking, machine)
+    db.commit()
+
+    payout_q = select(Payout).order_by(Payout.created_at.desc())
+    if current_user.role == UserRole.DISPATCHER:
+        payout_q = payout_q.where(Payout.organization_id == current_user.organization_id)
+    payouts = db.execute(payout_q).scalars().all()
+    return [_payout_payload(db, payout) for payout in payouts]
+
+
+@app.patch("/payouts/{payout_id}/settle")
+def settle_payout(
+    payout_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role != UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Rozliczenie oznacza admin Digvo.")
+    payout = db.get(Payout, payout_id)
+    if not payout:
+        raise HTTPException(status_code=404, detail="Nie znaleziono rozliczenia.")
+    booking = db.get(Booking, payout.booking_id)
+    machine = db.get(Machine, booking.machine_id) if booking else None
+    if booking:
+        _sync_payout(db, booking, machine)
+        db.flush()
+        payout = db.get(Payout, payout_id)
+    if not payout or payout.status != "PENDING":
+        raise HTTPException(
+            status_code=409,
+            detail="Rozliczyć można tylko pozycję oczekującą po zakończeniu najmu.",
+        )
+    payout.status = "SETTLED"
+    payout.settled_at = datetime.now(WARSAW)
+    payout.settled_by = current_user.id
+    db.commit()
+    db.refresh(payout)
+    return _payout_payload(db, payout)
